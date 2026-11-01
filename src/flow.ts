@@ -266,6 +266,10 @@ async function waitForNewMedia(page: Page, before: string[], count: number, time
   let seen = "";
   while (Date.now() < deadline) {
     await pause(page, 2000);
+    if (page.url().includes("/edit/")) {
+      const root = page.url().match(/^https:\/\/[^/]+\/project\/[0-9a-f-]{36}/)?.[0];
+      if (root) await page.goto(root, { waitUntil: "domcontentloaded" });
+    }
     const fresh = await freshMedia(page, before, kind);
     // New tiles are listed first, so anything beyond the requested count is not ours.
     if (fresh.length >= count) {
