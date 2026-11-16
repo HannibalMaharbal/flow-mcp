@@ -374,7 +374,11 @@ async function applySettings(page: Page, job: Job): Promise<number> {
   if (model) await pickModel(page, model);
   if (s.type === "video" && s.resolution) await pickRadio(page, new RegExp(`^${s.resolution}`));
   if (s.type === "video" && s.duration) await pickRadio(page, `${s.duration}s`);
-  await pickRadio(page, `x${s.variants ?? 1}`);
+  const variantName = `x${s.variants ?? 1}`;
+  const variantRadio = page.getByRole("radio", { name: variantName, exact: true });
+  if (await variantRadio.isVisible().catch(() => false)) {
+    await pickRadio(page, variantName);
+  }
   await pause(page, 600);
   const costText = await page.getByRole("link", { name: /credits?$/ }).innerText();
   const cost = Number(costText.match(/\d+/)?.[0] ?? NaN);
