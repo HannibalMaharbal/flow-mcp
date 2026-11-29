@@ -311,10 +311,10 @@ async function openSettings(page: Page): Promise<void> {
   if (!(await probe.isVisible().catch(() => false))) throw new Error("Could not open Flow's generation settings popover.");
 }
 
-async function pickRadio(page: Page, name: string | RegExp): Promise<void> {
+async function pickRadio(page: Page, name: string | RegExp, option = `"${name}" option`): Promise<void> {
   const radio = page.getByRole("radio", { name, exact: typeof name === "string" }).first();
   if (!(await radio.isVisible().catch(() => false))) {
-    throw new Error(`Flow has no "${name}" option for the current mode/model.`);
+    throw new Error(`Flow has no ${option} for the current mode/model.`);
   }
   if (!(await radio.isChecked())) {
     await radio.click();
@@ -372,19 +372,33 @@ async function applySettings(page: Page, job: Job): Promise<number> {
   if (s.aspect_ratio) await pickRadio(page, s.aspect_ratio);
   const model = s.type === "image" && LEGACY_IMAGE_MODEL.test(s.model ?? "") ? LATEST_IMAGE_MODEL : s.model;
   if (model) await pickModel(page, model);
-  if (s.type === "video" && s.resolution) await pickRadio(page, new RegExp(`^${s.resolution}`));
-  if (s.type === "video" && s.duration) await pickRadio(page, `${s.duration}s`);
+  if (s.type === "video" && s.resolution) {
+    await pickRadio(page, new RegExp(`^${s.resolution}`), `resolution "${s.resolution}"`);
+  }
+  if (s.type === "video" && s.duration) {
+    await pickRadio(page, `${s.duration}s`, `duration "${s.duration}s"`);
+  }
   const variantName = `x${s.variants ?? 1}`;
   const variantRadio = page.getByRole("radio", { name: variantName, exact: true });
   if (await variantRadio.isVisible().catch(() => false)) {
     await pickRadio(page, variantName);
   }
+  // Flow image generation on the verified plan costs zero credits (Nano Banana).
+  // Project-pinned automation still requires an explicit quote, including for images.
+  if (s.type === "image" && !s.expected_flow_project) {
+    await page.keyboard.press("Escape");
+    await pause(page, 400);
+    await clearBackdrops(page);
+    return 0;
+  }
   await pause(page, 600);
-  const costText = await page.getByRole("link", { name: /credits?$/ }).innerText();
-  const cost = Number(costText.match(/\d+/)?.[0] ?? NaN);
+  const costText = await page.getByRole("link", { name: /credits?$/ }).innerText({ timeout: 4000 }).catch(() => "");
   await page.keyboard.press("Escape");
   await pause(page, 400);
-  if (Number.isNaN(cost)) throw new Error(`Could not read the credit cost from Flow ("${costText}").`);
+  await clearBackdrops(page);
+  const quoted = costText.trim().match(/^(\d+|\d{1,3}(?:,\d{3})+)\s+credits?$/i)?.[1];
+  const cost = quoted === undefined ? NaN : Number(quoted.replaceAll(",", ""));
+  if (!Number.isSafeInteger(cost)) throw new Error("Flow did not expose a readable credit quote. Nothing was generated.");
   return cost;
 }
 
@@ -477,8 +491,14 @@ async function typePrompt(page: Page, prompt: string): Promise<void> {
   await box.click();
   await page.keyboard.press("ControlOrMeta+a");
   await page.keyboard.press("Delete");
+  // Clean special characters: normalize dashes and quotes to avoid Playwright/tRPC typing glitches
+  const clean = prompt
+    .replace(/[—–]/g, "-")
+    .replace(/[“”„]/g, '"')
+    .replace(/\s*\n+\s*/g, " ")
+    .trim();
   // Enter submits in Flow, so the prompt goes in as a single line.
-  await page.keyboard.type(prompt.replace(/\s*\n+\s*/g, " ").trim(), { delay: 8 });
+  await page.keyboard.type(clean, { delay: 8 });
   await pause(page, 500);
 }
 
@@ -540,10 +560,19 @@ async function useOwnDownloadDir(page: Page): Promise<void> {
 // Chrome's own Downloads folder, where files land whenever the override above has been reset out from under us.
 const SYSTEM_DOWNLOADS = join(homedir(), "Downloads");
 
+// Safe directory reader that ignores permission errors (e.g. ~/Downloads without TCC permission).
+function safeReaddir(dir: string): string[] {
+  try {
+    return existsSync(dir) ? readdirSync(dir) : [];
+  } catch {
+    return [];
+  }
+}
+
 // Everything already sitting in either folder, so a new arrival can be told apart from what was there before.
 function downloadsNow(): Set<string> {
   const seen = new Set<string>();
-  for (const dir of [DOWNLOAD_DIR, SYSTEM_DOWNLOADS]) if (existsSync(dir)) for (const f of readdirSync(dir)) seen.add(`${dir}/${f}`);
+  for (const dir of [DOWNLOAD_DIR, SYSTEM_DOWNLOADS]) for (const f of safeReaddir(dir)) seen.add(`${dir}/${f}`);
   return seen;
 }
 
@@ -558,8 +587,7 @@ async function waitForDownloadedFile(page: Page, before: Set<string>, timeoutMs:
     // Both places: ours, and Chrome's own folder for when the override has been reset behind our back.
     const candidates: string[] = [];
     for (const dir of [DOWNLOAD_DIR, SYSTEM_DOWNLOADS]) {
-      if (!existsSync(dir)) continue;
-      for (const f of readdirSync(dir)) {
+      for (const f of safeReaddir(dir)) {
         if (before.has(`${dir}/${f}`) || f.endsWith(".crdownload") || f.startsWith(".")) continue;
         candidates.push(join(dir, f));
       }
@@ -778,12 +806,28 @@ async function ensureProjectGrid(page: Page): Promise<void> {
 // Drives one generation in the Flow tab and returns the downloaded file paths.
 export async function runGeneration(job: Job): Promise<string[]> {
   const state = await getFlowState();
-  if (!state.signedIn || !state.inProject) throw new Error(state.hint);
-  const page = await getFlowPage();
   const s = job.params;
+  if (!state.signedIn || (!state.inProject && !s.expected_flow_project)) throw new Error(state.hint);
+  const page = await getFlowPage();
+  if (s.expected_flow_project) {
+    const current = new URL(page.url());
+    if (current.origin === "https://flow.google.com" && current.pathname === "/") {
+      await page.goto(inEnglish(new URL(`/project/${encodeURIComponent(s.expected_flow_project)}`, current).href), {
+        waitUntil: "domcontentloaded",
+      });
+    }
+  }
+  const checkAutomationProject = () => {
+    const current = new URL(page.url());
+    const openProject = current.pathname.match(/^\/project\/([^/]+)/)?.[1];
+    if (s.expected_flow_project && (current.origin !== "https://flow.google.com" || openProject !== s.expected_flow_project)) {
+      throw new Error("The open Flow project does not match the approved automation project. Nothing was generated.");
+    }
+  };
+  checkAutomationProject();
 
   await ensureProjectGrid(page);
-  const agent = page.getByRole("button", { name: "Agent", exact: true });
+  const agent = page.getByRole("button", { name: /^(Flow )?Agent$/ });
   if ((await agent.getAttribute("aria-pressed")) === "true") await agent.click();
   const clear = page.getByRole("button", { name: "Clear prompt" });
   if (await clear.isVisible().catch(() => false)) await clear.click();
@@ -825,6 +869,7 @@ export async function runGeneration(job: Job): Promise<string[]> {
   if (!(await start.isEnabled())) throw new Error("Flow's Start generation button is disabled; the prompt or inputs were not accepted.");
   await scrollToTop(page);
   const before = await mediaIds(page);
+  checkAutomationProject();
   await start.click();
 
   const variants = s.variants ?? 1;
@@ -1317,7 +1362,7 @@ export async function runEdit(job: Job): Promise<string[]> {
 // mode on then breaks the NEXT job, which expects the plain composer - a free character build failed that way. So this
 // confirms the toggle actually landed rather than assuming the click worked.
 async function setAgentMode(page: Page, on: boolean): Promise<void> {
-  const agent = page.getByRole("button", { name: "Agent", exact: true });
+  const agent = page.getByRole("button", { name: /^(Flow )?Agent$/ });
   // Playwright says why a click did not land ("<div ...> intercepts pointer events", "element is not visible"); keep
   // that, so a failure names what was in the way instead of guessing.
   let why = "";
