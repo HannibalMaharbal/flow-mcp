@@ -566,6 +566,7 @@ const VIDEO_COST = {
   "Omni 1.1 Flash": { "360p": { 4: 4, 6: 5, 8: 6, 10: 7 }, "720p": { 4: 7, 6: 10, 8: 12, 10: 15 } },
   "Omni 1.2 Flash": { "360p": { 4: 4, 6: 5, 8: 6, 10: 7 }, "720p": { 4: 7, 6: 10, 8: 12, 10: 15 } },
 };
+const ENDING_VIDEO_MODELS = new Set(["Veo 3.1 - Fast", "Veo 3.1 - Quality", "Omni 1.1 Flash"]);
 const DEFAULT_DECKEL = 60;
 const DECKEL_KEY = "flow-studio-credit-limits";
 const deckelKey = (cfg) => JSON.stringify([cfg.project.trim().replace(/[^\w.-]+/g, "_") || "MyFilm", cfg.aspect]);
@@ -1848,7 +1849,7 @@ function renderAll() {
   for (const [id, val] of [["f_project", S.frames.project], ["s_project", S.shots.project], ["n_project", S.narrate.project], ["c_project", S.cut.project], ["e_project", S.cut.project], ["l_project", S.cut.project]]) if ($("#" + id) && !$("#" + id).value) $("#" + id).value = val;
   if ($("#s_max")) $("#s_max").value = S.shots.max ?? 15;
   $("#s_deckel").value = getDeckel(S.shots);
-  $("#s_model").innerHTML = Object.keys(VIDEO_COST).map((m) => `<option value="${m}" ${m === S.shots.model ? "selected" : ""}>${m}${m.startsWith("Omni") ? " · nur mit Freigabe" : m === DEFAULTS.shots.model ? " · empfohlen" : ""}</option>`).join("");
+  $("#s_model").innerHTML = Object.keys(VIDEO_COST).map((m) => `<option value="${m}" ${m === S.shots.model ? "selected" : ""}>${m}${ENDING_VIDEO_MODELS.has(m) ? " (endet 05.12.)" : ""}${m.startsWith("Omni") ? " · nur mit Freigabe" : m === DEFAULTS.shots.model ? " · empfohlen" : ""}</option>`).join("");
   renderSegs(); renderScenes(); renderCast(); renderNarrate();
   const mus = $('[data-slot="music"]'), vo = $('[data-panel="cut"] [data-slot="voiceover"]');
   if (mus) mus.outerHTML = slotHtml("music", 0, S.cut.music, "Music track");

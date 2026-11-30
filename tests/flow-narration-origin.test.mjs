@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { mock, test } from "node:test";
 import { z } from "zod";
 
@@ -59,6 +59,43 @@ const { LocalCore, shapes, validateNarrationSources } = await import("../dist/co
 const { captionSetup } = captions;
 const assembleArgs = z.object(shapes.assemble);
 const generateArgs = z.object(shapes.generate);
+
+function assertStagedAudio(copy, source) {
+  assert.notEqual(copy, source);
+  assert.deepEqual(readFileSync(copy), readFileSync(source));
+}
+
+test("assembly uses the checked audio bytes after its source file and symlink change", async () => {
+  const core = new LocalCore();
+  const { output } = await core.narrate({ project: "test", text: "Line", voice: "Charon" });
+  const originalBytes = readFileSync(output);
+  const alias = join(root, "replaceable-narration.m4a");
+  const replacement = join(root, "replacement-narration.m4a");
+  writeFileSync(replacement, "unchecked replacement");
+  symlinkSync(output, alias);
+  let staging;
+  render.mock.mockImplementationOnce(async ({ voiceover }) => {
+    staging = dirname(voiceover);
+    if (process.platform !== "win32") assert.equal(statSync(staging).mode & 0o777, 0o700);
+    writeFileSync(output, "changed original");
+    rmSync(alias);
+    symlinkSync(replacement, alias);
+    assert.deepEqual(readFileSync(voiceover), originalBytes);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(readFileSync(voiceover), originalBytes);
+    return { output: "verified-film.mp4" };
+  });
+  const args = assembleArgs.parse({
+    project: "test", voiceover: alias, gemini_voice_confirmed: true,
+    expected_flow_project: "00000000-0000-4000-8000-000000000001",
+  });
+  try {
+    assert.equal((await core.assemble(args)).output, "verified-film.mp4");
+    assert.equal(existsSync(staging), false);
+  } finally {
+    writeFileSync(output, originalBytes);
+  }
+});
 
 test("Studio outputs exclude pending narration", async () => {
   const dir = join(process.env.FLOW_MCP_OUTPUT, "pending-list");
@@ -158,7 +195,8 @@ test("assemble validates the selected voice lines and ignores an unused voiceove
   const voice_lines = [{ file: human, at: 0 }];
   const track = { file: join(root, "mixed.wav") };
   mix.mock.mockImplementationOnce((lines) => {
-    assert.deepEqual(lines, voice_lines);
+    assert.deepEqual(lines.map(({ file, ...line }) => line), voice_lines.map(({ file, ...line }) => line));
+    lines.forEach(({ file }, index) => assertStagedAudio(file, voice_lines[index].file));
     return track;
   });
   render.mock.mockImplementationOnce(({ voiceover }) => {
@@ -182,7 +220,7 @@ test("assemble confirms registered Gemini and unregistered narration independent
     /requires gemini_voice_confirmed: true/,
   );
   render.mock.mockImplementationOnce(({ voiceover }) => {
-    assert.equal(voiceover, gemini);
+    assertStagedAudio(voiceover, gemini);
     return { output: "gemini-film.mp4" };
   });
   assert.deepEqual(
@@ -190,7 +228,7 @@ test("assemble confirms registered Gemini and unregistered narration independent
     { output: "gemini-film.mp4" },
   );
   render.mock.mockImplementationOnce(({ voiceover }) => {
-    assert.equal(voiceover, gemini);
+    assertStagedAudio(voiceover, gemini);
     return { output: "automation-film.mp4" };
   });
   const automation = assembleArgs.parse({
@@ -204,7 +242,8 @@ test("assemble confirms registered Gemini and unregistered narration independent
   const args = { project: "test", voice_lines, gemini_voice_confirmed: true };
   await assert.rejects(core.assemble(assembleArgs.parse(args)), /unregistered narration files/);
   mix.mock.mockImplementationOnce((lines) => {
-    assert.deepEqual(lines, voice_lines);
+    assert.deepEqual(lines.map(({ file, ...line }) => line), voice_lines.map(({ file, ...line }) => line));
+    lines.forEach(({ file }, index) => assertStagedAudio(file, voice_lines[index].file));
     return { file: "mixed.wav" };
   });
   render.mock.mockImplementationOnce(({ voiceover }) => {
@@ -233,7 +272,7 @@ test("automation requires technical proof for unregistered narration despite hum
   assert.equal(render.mock.callCount(), callsBefore);
 
   render.mock.mockImplementationOnce(({ voiceover }) => {
-    assert.equal(voiceover, file);
+    assertStagedAudio(voiceover, file);
     return { output: "interactive-film.mp4" };
   });
   assert.equal((await core.assemble(assembleArgs.parse(args))).output, "interactive-film.mp4");
@@ -266,7 +305,7 @@ test("automation accepts unregistered music only from the configured directory",
   assert.equal(render.mock.callCount(), callsBefore);
 
   render.mock.mockImplementationOnce((options) => {
-    assert.equal(options.music, realpathSync(music));
+    assertStagedAudio(options.music, music);
     return { output: "music-film.mp4" };
   });
   assert.equal((await cut(music)).output, "music-film.mp4");

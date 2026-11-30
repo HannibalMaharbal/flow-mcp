@@ -279,7 +279,7 @@ Beim ersten Test n8n manuell starten und nur Health, Status, Schnitt mit `expect
 
 ### Bekannte Grenzen
 
-- Zwischen der Narrationsprüfung und dem FFmpeg-Aufruf kann die Audiodatei ausgetauscht werden. Wer lokalen Schreibzugriff auf die Datei oder ihren Ordner hat, kann die Prüfung dadurch umgehen.
+- Beim Schnitt prüft Flow-MCP private Kopien der Narration und Musik und übergibt diese an FFmpeg. Ein Austausch der Quelldatei nach der Prüfung ändert die verwendeten Bytes nicht. Die Kopien werden nach dem Schnitt entfernt.
 - Aufrufer steuern über Eingabefelder wie `expected_flow_project`, ob die Regeln für Studio/MCP oder für Automation gelten. Flow-MCP hat kein Authentifizierungsmodell. Die Vertrauensgrenze liegt beim lokalen MCP-Aufrufer.
 
 - Für unregistrierte Dateien in `music` muss der Flow-MCP-Prozess `FLOW_MCP_MUSIC_DIR` auf einen ausdrücklich freigegebenen Musikordner setzen. In der Automation werden solche Dateien ohne konfigurierten Ordner oder mit einem Zielpfad außerhalb des Ordners abgelehnt. Registrierte Gemini-Dateien unterliegen weiterhin der Nachweis- und Bestätigungspflicht. Die Ordnerprüfung erkennt keine Sprache. Der Betreiber ist für die Herkunft und den Inhalt der Dateien im freigegebenen Ordner verantwortlich und sollte ihn vor Schreibzugriff durch Automationsaufrufer schützen.

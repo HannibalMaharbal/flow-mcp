@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { constants, copyFileSync, createReadStream, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync, type BigIntStats } from "node:fs";
-import { homedir } from "node:os";
-import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { homedir, tmpdir } from "node:os";
+import { basename, dirname, extname, isAbsolute, join, relative, resolve } from "node:path";
 import { z } from "zod";
 import { assemble, voiceTrack } from "./assemble.js";
 import { GEMINI_VOICES, geminiKey, saveGeminiKey, speakWithGemini } from "./gemini.js";
@@ -51,7 +51,7 @@ function narrationWer(expected: string, heard: string): number {
   return distances[reference.length] / reference.length;
 }
 
-export async function validateNarrationSources(recordings: string[], humanConfirmed?: boolean, music?: string, geminiConfirmed?: boolean, automation = false): Promise<string | undefined> {
+export async function validateNarrationSources(recordings: string[], humanConfirmed?: boolean, music?: string, geminiConfirmed?: boolean, automation = false, stage?: (source: string) => string): Promise<string | undefined> {
   const preview = projectDir("_preview");
   let validatedMusic = music;
   for (const [index, file] of (music ? [...recordings, music] : recordings).entries()) {
@@ -60,7 +60,8 @@ export async function validateNarrationSources(recordings: string[], humanConfir
     if (existsSync(preview) && inside(realpathSync(preview), source)) {
       throw new Error("Studio-generated preview audio cannot be included in the mix.");
     }
-    const sha256 = await narrationHash(source);
+    const checked = stage?.(source) ?? source;
+    const sha256 = await narrationHash(checked);
     const record = join(narrationRegistry, sha256);
     if (lstatSync(record, { throwIfNoEntry: false })) {
       if (geminiConfirmed !== true) throw new Error("Gemini-generated narration requires gemini_voice_confirmed: true.");
@@ -88,7 +89,7 @@ export async function validateNarrationSources(recordings: string[], humanConfir
         throw new Error("Automation requires unregistered music to be inside the directory configured by FLOW_MCP_MUSIC_DIR.");
       }
     }
-    if (automation && index === recordings.length) validatedMusic = source;
+    if ((stage || automation) && index === recordings.length) validatedMusic = checked;
   }
   return validatedMusic;
 }
@@ -203,7 +204,7 @@ const sceneSchema = z.object({
   model: z
     .string()
     .optional()
-    .describe("Model label as shown in Flow, e.g. 'Omni 1.1 Flash', 'Veo 3.1 - Fast', 'Veo 3.1 - Quality', 'Nano Banana Pro'. Images default to the newest Nano Banana (2.1 today); video omitted keeps Flow's current model."),
+    .describe("Model label as shown in Flow, e.g. 'Veo 3.1 - Lite', 'Omni 1.1 Flash', 'Veo 3.1 - Fast', 'Veo 3.1 - Quality', 'Nano Banana Pro'. Images default to the newest Nano Banana (2.1 today); video omitted keeps Flow's current model."),
   aspect_ratio: z.enum(["16:9", "9:16", "1:1", "4:3", "3:4"]).optional().describe("Video supports 16:9 and 9:16 only."),
   duration: z.union([z.literal(4), z.literal(6), z.literal(8), z.literal(10)]).optional().describe("Video length in seconds. Omni models only; Veo 3.1 clips are fixed at 8s."),
   resolution: z.enum(["360p", "720p"]).optional().describe("Video resolution. Omni models only."),
@@ -708,14 +709,29 @@ export class LocalCore implements Core {
       ? voice_lines.map((line) => line.file)
       : rest.voiceover ? [rest.voiceover] : [];
     const automation = expected_flow_project !== undefined;
-    rest.music = await validateNarrationSources(recordings, human_voice_confirmed, rest.music, gemini_voice_confirmed, automation);
-    const dir = projectDir(project);
-    const outputDirectory = () => automation ? automationOutput(dir) : dir;
-    if (!voice_lines?.length) return assemble({ dir: outputDirectory(), ...rest, clip_volume });
-    mkdirSync(outputDirectory(), { recursive: true });
-    const track = await voiceTrack(voice_lines, join(outputDirectory(), `${rest.output_name.replace(/[^\w.-]+/g, "_")}-voice.wav`));
-    const film = await assemble({ dir: outputDirectory(), ...rest, clip_volume, voiceover: track.file });
-    return { ...film, voice: track };
+    const staging = recordings.length || rest.music ? mkdtempSync(join(tmpdir(), "flow-narration-")) : undefined;
+    const staged: string[] = [];
+    try {
+      const stage = staging ? (source: string) => {
+        const copy = join(staging, `${staged.length}${extname(source)}`);
+        copyFileSync(source, copy);
+        staged.push(copy);
+        return copy;
+      } : undefined;
+      rest.music = await validateNarrationSources(recordings, human_voice_confirmed, rest.music, gemini_voice_confirmed, automation, stage);
+      const dir = projectDir(project);
+      const outputDirectory = () => automation ? automationOutput(dir) : dir;
+      if (!voice_lines?.length) {
+        return await assemble({ dir: outputDirectory(), ...rest, clip_volume, voiceover: recordings.length ? staged[0] : undefined });
+      }
+      const lines = voice_lines.map((line, index) => ({ ...line, file: staged[index]! }));
+      mkdirSync(outputDirectory(), { recursive: true });
+      const track = await voiceTrack(lines, join(outputDirectory(), `${rest.output_name.replace(/[^\w.-]+/g, "_")}-voice.wav`));
+      const film = await assemble({ dir: outputDirectory(), ...rest, clip_volume, voiceover: track.file });
+      return { ...film, voice: track };
+    } finally {
+      if (staging) rmSync(staging, { recursive: true, force: true });
+    }
   }
 
   // Captions never touch Flow or its queue: whisper.cpp hears the words, a headless Chrome of its own draws them.
