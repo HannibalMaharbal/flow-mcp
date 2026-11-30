@@ -127,7 +127,21 @@ dialog{margin:auto;width:min(640px,calc(100vw - 24px));max-height:86vh;border:2p
 dialog::backdrop{background:rgba(0,0,0,.7)}
 .toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);z-index:60;max-width:calc(100vw - 32px);padding:12px 18px;border-radius:10px;background:var(--bone);color:var(--ink);font-weight:700;font-size:17px;box-shadow:0 12px 40px rgba(0,0,0,.5)}
 .toast.bad{background:var(--bad);color:#fff}
-input[type=range]{width:100%;accent-color:var(--tally);height:30px}
+input[type=range]{width:100%;font-size:16px;accent-color:var(--tally);height:30px}
+#roll { max-width: min(100%, 38rem); white-space: normal; }
+#roll[hidden] { display: none; }
+.rollbar.over-deckel { border-color:var(--bad); background:#351a1a; }
+.rollbar.over-deckel #estNum { color:#ff9c9c; }
+#s_deckel { width:7ch; font-size:17px; }
+#s_model { min-width:0; max-width:100%; }
+#status { flex-wrap: wrap; }
+#wizTopic { min-width: 0; }
+@media (max-width: 600px) {
+  #wizAutopilotAll { max-width: 45%; white-space: normal; }
+  #roll { font-size: 1rem; padding-inline:10px; max-width:43%; }
+  #estNum { font-size:21px; }
+  body:has(.rollbar.over-deckel) { padding-bottom:190px; }
+}
 </style>
 <style>
 .tabs{position:sticky;top:0;z-index:30;display:flex;gap:6px;overflow-x:auto;padding:8px 0;margin:0 -16px;padding-left:16px;padding-right:16px;background:var(--ink);border-bottom:2px solid var(--line);-webkit-overflow-scrolling:touch;scrollbar-width:none}
@@ -174,233 +188,321 @@ audio{width:100%;margin-top:8px;filter:invert(1) hue-rotate(180deg)}
 <body>
 <div class="clapper"></div>
 <div class="wrap">
-  <header>
+  <header style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px">
     <h1>Flow <span>Studio</span></h1>
-    <div class="status" id="status"><span class="pill"><i class="tally"></i>Connecting…</span></div>
+    <div style="display:flex;align-items:center;gap:10px">
+      <div style="display:flex;background:var(--ink);border:1px solid var(--line);border-radius:20px;padding:2px">
+        <button type="button" class="btn small" id="modeSimple" style="border-radius:18px;background:var(--tally);color:#000;font-weight:700">⚡ Einfach</button>
+        <button type="button" class="btn small ghost" id="modeExpert" style="border-radius:18px;border:none">🛠️ Experte</button>
+      </div>
+      <div class="status" id="status" aria-live="polite"><span class="pill"><i class="tally"></i>Verbindung wird geprüft …</span></div>
+    </div>
   </header>
+
+  <div class="card" style="margin-bottom:14px;border:2px solid var(--tally);background:linear-gradient(180deg,#1c232d,#12161c);padding:20px;border-radius:14px">
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px">
+      <div style="display:flex;align-items:center;gap:10px">
+        <span style="font-size:26px">✨</span>
+        <div>
+          <b style="font-size:18px;color:var(--bone);letter-spacing:.02em">Was möchtest du erschaffen?</b>
+          <div style="color:var(--dim);font-size:13px">Beschreibe dein Video. Danach kannst du die Szenen prüfen und die Generierung freigeben.</div>
+        </div>
+      </div>
+      <button type="button" class="btn small ghost" id="wizDemo" style="font-size:12px">✨ Beispiel</button>
+    </div>
+
+    <!-- Mega-Bar: 1 Eingabefeld, 1 Spracheingabe, 1 Klick-Button -->
+    <div style="display:flex;gap:8px;background:var(--ink);border:2px solid var(--line);border-radius:12px;padding:6px;align-items:center">
+      <input type="text" id="wizTopic" aria-label="Videoidee" placeholder="Beschreibe dein Video..." style="flex:1;background:transparent;border:none;box-shadow:none;color:#fff;font-size:16px;padding:8px 12px;outline:none">
+      <button type="button" class="btn ghost" id="wizVoiceInput" aria-label="Spracheingabe" style="border:none;font-size:15px;padding:8px 12px" title="Spracheingabe">🎙️</button>
+      <button type="button" class="btn" id="wizAutopilotAll" style="padding:10px 22px;font-size:15px;background:var(--tally);color:#000;font-weight:700;border-radius:8px">Storyboard planen</button>
+    </div>
+
+    <!-- KI-Status: Live Feedback unter dem Feld -->
+    <div id="aiIntentBadge" style="display:none;margin-top:10px;padding:6px 10px;background:rgba(0,0,0,0.25);border-radius:8px;font-size:12px;align-items:center;justify-content:space-between">
+      <div id="aiIntentDetails" style="display:flex;gap:6px;align-items:center"></div>
+      <button type="button" class="btn small ghost" id="aiToggleDetails" style="font-size:11px;padding:2px 6px;border:none">Einstellungen ▾</button>
+    </div>
+
+    <!-- Verstecktes / aufklappbares Einstellungsmenü für Experten -->
+    <div id="aiManualRow" style="display:none;margin-top:10px;gap:8px;flex-wrap:wrap">
+      <select id="wizAspect" style="width:auto">
+        <option value="9:16">📱 9:16 (Shorts / Reels)</option>
+        <option value="16:9">🎬 16:9 (YouTube / TV)</option>
+      </select>
+      <select id="wizLength" style="width:auto">
+        <option value="60s" selected>📱 60 Sek. (7 Shots)</option>
+        <option value="120s">💎 2 Min. (15 Shots)</option>
+        <option value="180s">👑 3 Min. (23 Shots)</option>
+        <option value="300s">🎬 5 Min. (38 Shots)</option>
+        <option value="600s">🎥 10 Min. (75 Shots)</option>
+        <option value="30s">⚡ 30 Sek. (4 Shots)</option>
+        <option value="15s">⚡ 15 Sek. (2 Shots)</option>
+      </select>
+      <select id="wizVoiceType" style="width:auto">
+        <option value="auto">🎙️ Stimme: KI wählt passend (Gemini)</option>
+        <option value="Aoede">✨ Klare Stimme (Aoede)</option>
+        <option value="Charon">👨‍💼 Business Stimme (Charon)</option>
+        <option value="Puck">🧑 Dynamische Stimme (Puck)</option>
+        <option value="Sulafat">Warm & empathisch (Sulafat)</option>
+        <option value="Orus">Kräftiger Erzähler (Orus)</option>
+      </select>
+    </div>
+  </div>
   <div id="offline"></div>
   <div id="hint"></div>
 
-  <nav class="tabs" id="tabs">
-    <button data-tab="cast" class="on">Cast<small>characters</small></button>
-    <button data-tab="frames">Frames<small>still images</small></button>
-    <button data-tab="shots">Shots<small>video clips</small></button>
-    <button data-tab="narrate">Voice<small>narration</small></button>
-    <button data-tab="restyle">Restyle<small>edit a clip</small></button>
-    <button data-tab="cut">Cut<small>assemble film</small></button>
-    <button data-tab="captions">Captions<small>words on screen</small></button>
-    <button data-tab="library">Library<small>in Flow</small></button>
+  <nav class="tabs" id="tabs" aria-label="Produktionsschritte">
+    <button data-tab="cast" data-expert>Charaktere</button>
+    <button data-tab="frames" data-expert>Standbilder</button>
+    <button data-tab="shots">Storyboard</button>
+    <button data-tab="narrate">Stimme</button>
+    <button data-tab="restyle" data-expert>Clip anpassen</button>
+    <button data-tab="cut">Schnitt</button>
+    <button data-tab="captions">Untertitel</button>
+    <button data-tab="library">Bibliothek</button>
   </nav>
 
   <div class="cols">
     <main>
       <!-- CAST -->
       <section class="panel on" data-panel="cast">
-        <div class="step">Step 1</div>
-        <h2>Cast</h2>
-        <p class="lede">Make a character once and every scene can reuse it. Flow draws the portrait from your description, then locks that exact design into any frame or clip that references it.</p>
+
+        <h2>Cast <small>Charaktere</small></h2>
+        <p class="lede">Erstelle einen Charakter einmal, und jede Szene kann ihn wiederverwenden. Flow zeichnet das Porträt aus deiner Beschreibung und behält dieses Design in jedem referenzierten Frame oder Clip bei.</p>
         <div class="card">
           <div id="castList"></div>
           <label class="f">Name</label><input type="text" id="castName" placeholder="Sticky">
-          <label class="f">What they look like</label>
-          <textarea id="castLook" style="min-height:100px" placeholder="A cartoonish stick figure: thin black outline limbs, oversized round white head, big eyes, mustard beanie, red scarf, white gloves, grey shoes, flat vector style, white background"></textarea>
-          <p class="empty" style="margin-top:8px">Or attach a picture instead of describing them:</p>
+          <label class="f">Aussehen & Beschreibung</label>
+          <textarea id="castLook" style="min-height:100px" placeholder="Eine sympathische Figur im modernen Illustrationsstil, weiße Handschuhe, graue Schuhe, sauberer Hintergrund"></textarea>
+          <p class="empty" style="margin-top:8px">Oder Bild anhängen statt beschreiben:</p>
           <div class="slots" style="margin-top:10px"><div class="slot" data-slot="cast" data-i="0"></div></div>
           <div class="grid2">
-            <div><label class="f">Personality (optional)</label><input type="text" id="castMood" placeholder="Cheerful, clumsy, always in a hurry"></div>
-            <div><label class="f">Voice (optional)</label><select id="castVoice"></select></div>
+            <div><label class="f">Persönlichkeit (optional)</label><input type="text" id="castMood" placeholder="Fröhlich, dynamisch, sympathisch"></div>
+            <div><label class="f">Stimme (optional)</label><select id="castVoice"></select></div>
           </div>
-          <div class="rowbtns"><button class="btn" id="castCreate">Create character</button><button class="btn ghost small" id="castReload">Reload</button></div>
+          <div class="rowbtns"><button class="btn" id="castCreate">Charakter erstellen</button><button class="btn ghost small" id="castReload">Neu laden</button></div>
           <p class="empty" id="castInfo" style="margin-top:12px"></p>
         </div>
+        <div class="rowbtns" style="margin-top:14px"><button type="button" class="btn ghost" onclick="showTab('shots')">Weiter zu Storyboard →</button></div>
       </section>
 
       <!-- FRAMES -->
       <section class="panel" data-panel="frames">
-        <div class="step">Step 2</div>
-        <h2>Frames <small>free</small></h2>
-        <p class="lede">Still images: storyboard frames, or the first and last frame of a clip. Turn on <b>Match previous frame</b> so each frame inherits the one before it — that is what keeps a character identical across a set.</p>
+
+        <h2>Frames <small>kostenlos</small></h2>
+        <p class="lede">Standbilder: Storyboard-Frames oder Start- und Endbilder für Clips. Aktiviere <b>An vorherigen Frame anpassen</b>, damit jeder Frame auf dem vorherigen aufbaut.</p>
         <div class="card">
-          <label class="f">Project folder</label><input type="text" id="f_project" placeholder="MyFilm">
+          <label class="f">Projekt-Ordner</label><input type="text" id="f_project" placeholder="MeinFilm">
           <div class="grid2">
-            <div><label class="f">Frame</label><div class="seg" data-seg="f_aspect"></div></div>
-            <div><label class="f">Takes per frame</label><div class="seg" data-seg="f_variants"></div></div>
+            <div><label class="f">Seitenverhältnis</label><div class="seg" data-seg="f_aspect"></div></div>
+            <div><label class="f">Varianten pro Frame</label><div class="seg" data-seg="f_variants"></div></div>
           </div>
           <label class="f">Engine</label><div class="seg" data-seg="f_engine"></div>
           <div class="phrase" id="f_engineNote"></div>
         </div>
         <h2 style="margin-top:18px">Frames <small id="f_count"></small></h2>
         <div id="f_scenes"></div>
-        <button class="btn ghost add" data-add="frames">+ Add frame</button>
+        <button class="btn ghost add" data-add="frames">+ Frame hinzufügen</button>
         <div class="card" style="margin-top:12px">
-          <label class="f">Paste a script to make frames from</label>
-          <textarea id="f_script" style="min-height:100px" placeholder="One frame per paragraph, or numbered: 1. ... 2. ..."></textarea>
-          <div class="rowbtns"><button class="btn small" data-split="frames-replace">Replace frames</button><button class="btn small ghost" data-split="frames-append">Append</button></div>
+          <label class="f">Skript für Frames einfügen</label>
+          <textarea id="f_script" style="min-height:100px" placeholder="Ein Frame pro Absatz oder nummeriert: 1. ... 2. ..."></textarea>
+          <div class="rowbtns"><button class="btn small" data-split="frames-replace">Frames ersetzen</button><button class="btn small ghost" data-split="frames-append">Anhängen</button></div>
         </div>
+        <div class="rowbtns" style="margin-top:14px"><button type="button" class="btn ghost" onclick="showTab('shots')">Weiter zu Storyboard →</button></div>
       </section>
 
       <!-- SHOTS -->
       <section class="panel" data-panel="shots">
-        <div class="step">Step 3</div>
-        <h2>Shots</h2>
-        <p class="lede">Video clips. Give a shot a first and last frame and Flow animates between them; chain a shot onto the one before it for a continuous move. Flow charges by length — the estimate is live at the bottom.</p>
+
+        <h2>Shots <small>Video-Szenen</small></h2>
+        <p class="lede">Video-Clips generieren. Gib einem Shot ein Start- und Endbild, und Flow animiert dazwischen. Verbinde Shots nahtlos miteinander für kontinuierliche Kamerabewegungen. Die Kosten werden live unten berechnet.</p>
         <div class="card">
-          <label class="f">Project folder</label><input type="text" id="s_project" placeholder="MyFilm">
-          <label class="f">Model</label><select id="s_model"></select>
+          <label class="f">Projekt-Ordner</label><input type="text" id="s_project" placeholder="MeinFilm">
+          <label class="f" for="s_model">Modell</label><select id="s_model"></select>
+          <small class="empty" id="s_model_note" hidden></small>
           <div class="grid2">
-            <div><label class="f">Frame</label><div class="seg" data-seg="s_aspect"></div></div>
-            <div><label class="f">Length (s)</label><div class="seg" data-seg="s_duration"></div></div>
+            <div><label class="f">Seitenverhältnis</label><div class="seg" data-seg="s_aspect"></div></div>
+            <div><label class="f">Dauer (s)</label><div class="seg" data-seg="s_duration"></div></div>
           </div>
           <div class="grid2">
-            <div><label class="f">Generate at · 720p is Flow's max</label><div class="seg" data-seg="s_resolution"></div></div>
-            <div><label class="f">Download size · upscale is free</label><div class="seg" data-seg="s_quality"></div></div>
+            <div><label class="f">Generieren in (720p)</label><div class="seg" data-seg="s_resolution"></div></div>
+            <div><label class="f">Download-Qualität</label><div class="seg" data-seg="s_quality"></div><small class="empty">Der Originaldownload spart die Wartezeit auf das Flow-Upscaling. Generierung und Credits bleiben gleich.</small></div>
           </div>
           <div class="grid2">
-            <div><label class="f">Takes per shot</label><div class="seg" data-seg="s_variants"></div></div>
-            <div><label class="f">Max credits per shot</label><input type="number" id="s_max" min="0" value="25"></div>
+            <div><label class="f">Varianten pro Shot</label><div class="seg" data-seg="s_variants"></div></div>
+            <div><label class="f">Max. Credits pro Shot</label><input type="number" id="s_max" min="0" value="25"></div>
+            <div><label class="f" for="s_deckel">Deckel (Credits)</label><input type="number" id="s_deckel" min="0" step="1" required value="60"></div>
           </div>
         </div>
         <h2 style="margin-top:18px">Shots <small id="s_count"></small></h2>
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap;gap:8px">
+          <div class="rowbtns" style="margin:0;gap:6px">
+            <button type="button" class="btn small" id="aiPolishAll" title="Optimiert alle Prompts mit kinematografischen Kamera- und Lichtformeln">✨ Alle Prompts veredeln</button>
+            <button type="button" class="btn small ghost" id="aiAutoFix" title="Entfernt Anführungszeichen, setzt Music: none und prüft Dialoge">🛡️ KI-Qualitätsprüfung</button>
+          </div>
+          <span style="font-size:12px;color:var(--dim)">Startbild und Übergänge vor der Freigabe prüfen</span>
+        </div>
+        <div id="anchorSlot" class="slots" style="margin-bottom:10px"></div>
+        <div id="storyboardStrip" style="display:flex;gap:6px;overflow-x:auto;padding:6px 0 10px;margin-bottom:8px"></div>
         <div id="s_scenes"></div>
-        <button class="btn ghost add" data-add="shots">+ Add shot</button>
+        <button class="btn ghost add" data-add="shots">+ Shot hinzufügen</button>
+        <div class="card" style="margin-top:12px">
+          <label class="f">Skript für Video-Shots einfügen</label>
+          <div class="rowbtns" style="margin:2px 0 6px 0;gap:6px;flex-wrap:wrap">
+            <span style="font-size:11px;color:var(--dim);align-self:center;font-weight:600">Länge:</span>
+            <button type="button" class="btn small ghost" data-template="15s">⚡ 15s Hook (2)</button>
+            <button type="button" class="btn small ghost" data-template="30s">🎬 30s Spot (4)</button>
+            <button type="button" class="btn small ghost" data-template="60s">📱 60s Reel (7)</button>
+            <button type="button" class="btn small ghost" data-template="120s">💎 2 Min (15)</button>
+            <button type="button" class="btn small ghost" data-template="180s">👑 3 Min (23)</button>
+            <button type="button" class="btn small ghost" data-template="300s">🎬 5 Min (38)</button>
+            <button type="button" class="btn small ghost" data-template="600s">🎥 10 Min (75)</button>
+          </div>
+          <div class="rowbtns" style="margin:0 0 8px 0;gap:6px;flex-wrap:wrap">
+            <span style="font-size:11px;color:var(--dim);align-self:center;font-weight:600">Branche:</span>
+            <button type="button" class="btn small ghost" data-template="b2b">🏢 B2B & Beratung</button>
+            <button type="button" class="btn small ghost" data-template="immo">🏠 Immobilien-Tour</button>
+            <button type="button" class="btn small ghost" data-template="health">🦷 Gesundheit & Praxis</button>
+          </div>
+          <textarea id="s_script" style="min-height:100px" placeholder="Ein Shot pro Absatz oder nummeriert: 1. ... 2. ..."></textarea>
+          <div class="rowbtns"><button class="btn small" data-split="shots-replace">Shots ersetzen</button><button class="btn small ghost" data-split="shots-append">Anhängen</button></div>
+        </div>
 
-        <h2 style="margin-top:18px">Carry on from a clip you already made</h2>
-        <p class="lede">Picks up on the real last frame of a finished clip, so the two play as one unbroken take with no visible cut. Flow makes you choose one of two things: an <b>exact</b> join, where the person's look comes from that frame itself, or a <b>locked character</b>, where the face stays put but the opening frame is only close. It cannot do both at once.</p>
+        <h2 style="margin-top:18px">Nahtlos an fertigen Clip anknüpfen</h2>
+        <p class="lede">Startet exakt auf dem realen Endbild eines fertigen Clips, sodass beide Szenen wie eine einzige ununterbrochene Kamerafahrt wirken.</p>
         <div class="card">
-          <label class="f">Project folder for the new clip</label><input type="text" id="k_project" placeholder="MyFilm">
-          <label class="f">Clip to carry on from</label>
-          <div class="rowbtns" style="margin-top:0"><button class="btn small ghost" id="k_load">Load clips from Flow</button></div>
+          <label class="f">Projekt-Ordner für den neuen Clip</label><input type="text" id="k_project" placeholder="MeinFilm">
+          <label class="f">Ausgangs-Clip wählen</label>
+          <div class="rowbtns" style="margin-top:0"><button class="btn small ghost" id="k_load">Clips aus Flow laden</button></div>
           <select id="k_asset" style="margin-top:10px"></select>
-          <label class="f">How it should join</label>
+          <label class="f">Übergangsmodus</label>
           <select id="k_mode">
-            <option value="exact">Exact join — starts on the real last frame (recommended)</option>
-            <option value="likeness">Locked character — keeps a face or avatar, opening frame only close</option>
+            <option value="exact">Exakter Übergang — startet auf dem echten Endbild (empfohlen)</option>
+            <option value="likeness">Fixierter Charakter — behält Figur/Gesicht bei</option>
           </select>
           <div id="k_castwrap" style="display:none">
-            <label class="f">Who to keep locked</label><input type="text" id="k_cast" placeholder="Me">
+            <label class="f">Wer fixiert bleiben soll</label><input type="text" id="k_cast" placeholder="Name">
           </div>
-          <label class="f">What happens in the new clip</label><textarea id="k_prompt" style="min-height:100px" placeholder="He stands up, steps toward the camera and keeps talking, gesturing as he explains. The camera rises with him and arcs to his left."></textarea>
-          <div class="rowbtns"><button class="btn" id="k_go">Carry on from this clip</button></div>
+          <label class="f">Was im neuen Clip passiert</label><textarea id="k_prompt" style="min-height:100px" placeholder="Die Person wendet sich zur Kamera und erklärt mit ruhigen Gesten die Lösung. Die Kamera gleitet langsam nach vorne."></textarea>
+          <div class="rowbtns"><button class="btn" id="k_go">Clip nahtlos fortsetzen</button></div>
           <p class="empty" id="k_info" style="margin-top:12px"></p>
         </div>
+        <div class="rowbtns" style="margin-top:14px"><button type="button" class="btn ghost" onclick="showTab('narrate')">Weiter zu Stimme →</button></div>
       </section>
 
       <!-- NARRATE -->
       <section class="panel" data-panel="narrate">
-        <div class="step">Step 4</div>
-        <h2>Voice</h2>
-        <p class="lede">Record narration for free, at any length. <b>Google AI Studio</b> gives you the same voices Flow uses and takes a delivery note; <b data-place="local_engine">macOS voice</b> speaks with a voice installed on <span data-place="computer">this Mac</span> and needs no key. Neither spends credits.</p>
+
+        <h2>Stimme <small>Voiceover & Narration</small></h2>
+        <p class="lede">Lade eine echte Sprecheraufnahme für den Film hoch.</p>
         <div class="card">
-          <label class="f">Project folder</label><input type="text" id="n_project" placeholder="MyFilm">
-          <label class="f">Line to speak</label><textarea id="n_text" style="min-height:100px" placeholder="Sometimes the obstacles in your life aren't there to block you…"></textarea>
-          <label class="f">Voice engine</label><div class="seg" data-seg="n_engine"></div>
-          <div class="phrase" id="n_engineNote"></div>
-          <div id="n_keyWrap">
-            <label class="f" for="n_key">Google AI Studio key</label>
-            <div class="rowbtns" style="margin-top:0;flex-wrap:nowrap"><input type="password" id="n_key" autocomplete="off" spellcheck="false" placeholder="Paste your key" style="flex:1;min-width:0"><button type="button" class="btn small" id="n_keysave">Save key</button></div>
-            <p class="empty" id="n_keyStatus" style="margin-top:6px"></p>
-          </div>
-          <div class="grid2">
-            <div><label class="f">Voice</label><select id="n_voice"></select></div>
-          </div>
-          <div id="n_styleWrap"><label class="f">Delivery (optional)</label><input type="text" id="n_style" placeholder="slowly and warmly, like a documentary narrator"></div>
-          <p class="empty" id="n_fit" style="margin-top:10px"></p>
-          <div class="rowbtns"><button class="btn" id="n_go">Record take</button></div>
-          <div id="n_out" style="margin-top:16px"></div>
+          <div id="n_recording" class="slots"></div>
+          <div class="rowbtns"><button type="button" class="btn ghost" id="n_toCut">Zum Schnitt</button></div>
         </div>
-        <h2 style="margin-top:18px">Your narrations <small>saved on <span data-place="computer">this Mac</span></small></h2>
-        <div class="card"><div id="n_takes"><p class="empty">No narrations saved yet.</p></div></div>
+        <div class="card">
+          <label class="f" for="n_project">Projekt-Ordner</label><input type="text" id="n_project" placeholder="MeinFilm">
+          <label class="f" for="n_text">Sprechertext für die Aufnahme</label><textarea id="n_text" style="min-height:100px"></textarea>
+        </div>
       </section>
 
       <!-- RESTYLE -->
       <section class="panel" data-panel="restyle">
         <div class="step">Optional</div>
-        <h2>Restyle</h2>
-        <p class="lede">Change an existing clip without reshooting it: relight it, change the weather or time of day, remove or restyle something. Flow shows no price before an edit, and a 4-second clip cost 20 credits when measured.</p>
+        <h2>Restyle <small>Clip anpassen</small></h2>
+        <p class="lede">Verändere einen bestehenden Clip, ohne ihn neu zu drehen: Lichtstimmung anpassen, Tageszeit ändern oder Elemente umgestalten.</p>
         <div class="card">
-          <label class="f">Project folder for the result</label><input type="text" id="e_project" placeholder="MyFilm">
-          <label class="f">Clip to change</label>
-          <div class="rowbtns" style="margin-top:0"><button class="btn small ghost" id="e_load">Load clips from Flow</button></div>
+          <label class="f">Projekt-Ordner für das Ergebnis</label><input type="text" id="e_project" placeholder="MeinFilm">
+          <label class="f">Zu verändernder Clip</label>
+          <div class="rowbtns" style="margin-top:0"><button class="btn small ghost" id="e_load">Clips aus Flow laden</button></div>
           <select id="e_asset" style="margin-top:10px"></select>
-          <label class="f">What to change</label><textarea id="e_change" style="min-height:100px" placeholder="Change the time of day to a golden hour sunset with long shadows"></textarea>
-          <div class="rowbtns"><button class="btn" id="e_go">Restyle clip</button></div>
+          <label class="f">Was geändert werden soll</label><textarea id="e_change" style="min-height:100px" placeholder="Tageszeit auf goldene Abendstunde mit weichen Schatten und warmem Sonnenlicht ändern"></textarea>
+          <div class="rowbtns"><button class="btn" id="e_go">Clip anpassen</button></div>
           <p class="empty" id="e_info" style="margin-top:12px"></p>
         </div>
       </section>
 
       <!-- CUT -->
       <section class="panel" data-panel="cut">
-        <div class="step">Step 5</div>
-        <h2>Cut <small>free · local</small></h2>
-        <p class="lede">Join a project's clips in order, keep their own sound, and lay music and narration over the top. If the narration runs longer than the footage, the last frame is held so nothing is cut off.</p>
+
+        <h2>Schnitt <small>0 € · lokal</small></h2>
+        <p class="lede">Füge die Projekt-Clips in der gewünschten Reihenfolge zusammen, behalte ihren Originalton und lege Musik und Voiceover darüber. Inklusive Anti-Flicker-Glättung und Standbild-Halten am Filmende.</p>
         <div class="card">
-          <label class="f">Project folder</label><input type="text" id="c_project" placeholder="MyFilm">
-          <label class="f">Video clips, in play order</label>
+          <label class="f">Projekt-Ordner</label><input type="text" id="c_project" placeholder="MeinFilm">
+          <label class="f">Video-Clips (in Abspiel-Reihenfolge)</label>
           <div id="c_clips" class="cliplist"></div>
           <div class="rowbtns" style="margin-top:8px">
-            <button type="button" class="btn small ghost" id="c_addup">Upload a video</button>
-            <button type="button" class="btn small ghost" id="c_addfilm">From my films</button>
+            <button type="button" class="btn small ghost" id="c_addup">Video hochladen</button>
+            <button type="button" class="btn small ghost" id="c_addfilm">Aus meinen Filmen</button>
           </div>
-          <p class="empty" id="c_clipshint" style="margin-top:6px">Leave this empty to use every clip in the project folder above.</p>
+          <p class="empty" id="c_clipshint" style="margin-top:6px">Leer lassen, um automatisch alle Clips aus dem obigen Ordner zu verwenden.</p>
           <div class="pickrow">
-            <div><label class="f">Music</label><div class="slots"><div class="slot" data-slot="music" data-i="0"></div></div></div>
-            <div><label class="f">Narration</label><div class="slots"><div class="slot" data-slot="voiceover" data-i="0"></div></div></div>
+            <div><label class="f">Musik</label><div class="slots"><div class="slot" data-slot="music" data-i="0"></div></div></div>
+            <div><label class="f">Voiceover</label><div class="slots"><div class="slot" data-slot="voiceover" data-i="0"></div></div></div>
           </div>
-          <label class="f">Music volume <span id="c_volOut">25%</span></label><input type="range" id="c_vol" min="0" max="100" value="25">
-          <label class="f">Clip sound <span id="c_clipVolOut">100%</span></label><input type="range" id="c_clipvol" min="0" max="100" value="100">
-          <p class="empty" style="margin-top:4px">The clips' own audio. Turn it down to around 20–30% so the narration sits on top.</p>
-          <label class="check"><input type="checkbox" id="c_hold" checked>Hold the last frame until the narration finishes</label>
-          <div class="rowbtns"><button class="btn" id="c_go">Assemble film</button></div>
+          <div class="rowbtns" style="margin:8px 0;gap:6px">
+            <span style="font-size:11px;color:var(--dim);align-self:center;font-weight:600">Audio-Mix:</span>
+            <button type="button" class="btn small ghost" data-mix="voice">🎙️ Fokus Sprache (Musik 15%)</button>
+            <button type="button" class="btn small ghost" data-mix="cinema">🎬 Film & Sound (Musik 25%)</button>
+            <button type="button" class="btn small ghost" data-mix="music">🎵 Fokus Musik (Musik 75%)</button>
+            <button type="button" class="btn small ghost" id="aiAutoMix" title="KI analysiert vorhandenes Voiceover und passt Lautstärken perfekt an">🤖 KI Auto-Mix</button>
+          </div>
+          <label class="f">Musiklautstärke <span id="c_volOut">25%</span></label><input type="range" id="c_vol" min="0" max="100" value="25">
+          <label class="f">Clip-Originalton (nur ohne synthetische Sprache) <span id="c_clipVolOut">0%</span></label><input type="range" id="c_clipvol" min="0" max="100" value="0">
+          <p class="empty" style="margin-top:4px">Originalton der Szenen. Auf ca. 20–30 % absenken, wenn ein Voiceover darüberliegt.</p>
+          <label class="check"><input type="checkbox" id="c_hold" checked>Letztes Bild halten, bis das Voiceover endet</label>
+          <div class="rowbtns"><button class="btn" id="c_go">Für DaVinci Resolve rendern</button></div>
           <div id="c_out" style="margin-top:16px"></div>
         </div>
+        <div class="rowbtns" style="margin-top:14px"><button type="button" class="btn ghost" onclick="showTab('captions')">Weiter zu Untertitel →</button></div>
       </section>
 
       <!-- CAPTIONS -->
       <section class="panel" data-panel="captions">
-        <div class="step">Step 6</div>
-        <h2>Captions <small>free · local</small></h2>
-        <p class="lede">Put the spoken words on screen, the way short-form videos do, on wide or vertical videos. Nothing is uploaded: <span data-place="computer">this Mac</span> listens to the video and times every word itself.</p>
+
+        <h2>Untertitel <small>0 € · lokal</small></h2>
+        <p class="lede">Bringe gesprochene Wörter wie in modernen Shorts & Reels animiert auf den Bildschirm. 100 % lokal: Whisper transkribiert und synchronisiert jedes Wort auf die Millisekunde.</p>
         <div id="cap_setup"></div>
         <div class="card">
           <label class="f">Video</label>
           <div id="cap_video" class="cliplist"></div>
           <div class="rowbtns" style="margin-top:8px">
-            <button type="button" class="btn small ghost" id="cap_up">Upload a video</button>
-            <button type="button" class="btn small ghost" id="cap_film">From my films</button>
+            <button type="button" class="btn small ghost" id="cap_up">Video hochladen</button>
+            <button type="button" class="btn small ghost" id="cap_film">Aus meinen Filmen</button>
           </div>
-          <div class="rowbtns" style="flex-wrap:nowrap"><input type="text" id="cap_path" spellcheck="false" placeholder="…or paste where a video is saved" style="flex:1;min-width:0"><button type="button" class="btn small" id="cap_pathgo">Use</button></div>
-          <label class="f" for="cap_lang">Spoken language</label>
+          <div class="rowbtns" style="flex-wrap:nowrap"><input type="text" id="cap_path" spellcheck="false" placeholder="…oder Dateipfad einfügen" style="flex:1;min-width:0"><button type="button" class="btn small" id="cap_pathgo">Verwenden</button></div>
+          <label class="f" for="cap_lang">Gesprochene Sprache</label>
           <select id="cap_lang"></select>
-          <label class="f">Style</label>
+          <label class="f">Stil</label>
           <div class="capstyles" id="cap_styles"></div>
           <div class="grid2">
             <div><label class="f">Position</label><div class="seg" data-seg="cap_pos"></div></div>
-            <div><label class="f" for="cap_size">Size <span id="cap_sizeOut" style="text-transform:none;letter-spacing:0"></span></label><input type="range" id="cap_size" min="50" max="180" step="5" value="100"></div>
+            <div><label class="f" for="cap_size">Größe <span id="cap_sizeOut" style="text-transform:none;letter-spacing:0"></span></label><input type="range" id="cap_size" min="50" max="180" step="5" value="100"></div>
           </div>
-          <label class="f">Letters</label><div class="seg" data-seg="cap_letters"></div>
-          <label class="f">Exact height <span id="cap_yOut" style="text-transform:none;letter-spacing:0"></span></label>
-          <input type="range" id="cap_y" min="5" max="95" value="80" aria-label="How far down the screen the captions sit">
-          <p class="empty" style="margin-top:4px">Drag to place the words anywhere, or tap the preview where you want them.</p>
-          <div id="cap_colorWrap"><label class="f">Highlight colour</label><div class="swatches" id="cap_colors"></div></div>
-          <label class="f">Preview <span id="cap_previewNote" style="text-transform:none;letter-spacing:0"></span></label>
-          <div class="capprev"><img id="cap_preview" alt="Your video with the captions on it" hidden><p class="empty" id="cap_previewEmpty">Pick a video to see your captions on it.</p></div>
-          <label class="f" for="cap_text">The words <span id="cap_textNote" style="text-transform:none;letter-spacing:0"></span></label>
-          <textarea id="cap_text" placeholder="The words appear here once the video has been listened to."></textarea>
-          <p class="empty" style="margin-top:6px">Fix anything misheard: each word keeps its timing. Press Enter to start a new caption at that point.</p>
-          <div class="rowbtns"><button class="btn" id="cap_go">Add captions</button></div>
+          <label class="f">Schriftform</label><div class="seg" data-seg="cap_letters"></div>
+          <label class="f">Vertikale Höhe <span id="cap_yOut" style="text-transform:none;letter-spacing:0"></span></label>
+          <input type="range" id="cap_y" min="5" max="95" value="80" aria-label="Höhe der Untertitel auf dem Bildschirm">
+          <p class="empty" style="margin-top:4px">Regler verschieben oder direkt in die Vorschau tippen, um die Position festzulegen.</p>
+          <div id="cap_colorWrap"><label class="f">Hervorhebungsfarbe</label><div class="swatches" id="cap_colors"></div></div>
+          <label class="f">Vorschau <span id="cap_previewNote" style="text-transform:none;letter-spacing:0"></span></label>
+          <div class="capprev"><img id="cap_preview" alt="Video mit Untertiteln" hidden><p class="empty" id="cap_previewEmpty">Wähle ein Video, um die Untertitel zu sehen.</p></div>
+          <label class="f" for="cap_text">Erkannter Text <span id="cap_textNote" style="text-transform:none;letter-spacing:0"></span></label>
+          <textarea id="cap_text" placeholder="Der transkribierte Text erscheint hier, sobald das Video analysiert wurde."></textarea>
+          <p class="empty" style="margin-top:6px">Tippfehler korrigieren: Jedes Wort behält sein Timing. Drücke Enter für einen neuen Absatz.</p>
+          <div class="rowbtns"><button class="btn" id="cap_go">Untertitel einbrennen</button></div>
           <div id="cap_out" style="margin-top:16px"></div>
         </div>
       </section>
 
       <!-- LIBRARY -->
       <section class="panel" data-panel="library">
-        <div class="step">Reference</div>
-        <h2>Library</h2>
-        <p class="lede">Everything already in the open Flow project. Download anything without regenerating it — the 1080p and 2K upscales are free.</p>
+        <div class="step">Übersicht</div>
+        <h2>Bibliothek <small>im Flow-Projekt</small></h2>
+        <p class="lede">Alle bereits im Flow-Projekt vorhandenen Medien. Lade alles ohne Neuberechnung herunter – 1080p und 2K Upscales sind kostenlos.</p>
         <div class="card">
-          <label class="f">Save into project folder</label><input type="text" id="l_project" placeholder="MyFilm">
-          <div class="rowbtns"><button class="btn small" id="l_load">Load library</button><button class="btn small" id="l_dl" disabled>Download selected</button><button class="btn small ghost" id="l_dlhd" disabled>…in 1080p / 2K</button><button class="btn small ghost" id="l_trash" disabled style="border-color:var(--bad);color:var(--bad)">Move to Flow's Trash</button></div>
-          <p class="empty" style="margin-top:6px">This removes things from your Flow project, not from <span data-place="computer">this Mac</span> — your downloaded files stay put. Flow keeps them in its Trash, where you can restore them.</p>
+          <label class="f">In Projekt-Ordner speichern</label><input type="text" id="l_project" placeholder="MeinFilm">
+          <div class="rowbtns"><button class="btn small" id="l_load">Bibliothek laden</button><button class="btn small" id="l_dl" disabled>Ausgewählte herunterladen</button><button class="btn small ghost" id="l_dlhd" disabled>…in 1080p / 2K</button><button class="btn small ghost" id="l_trash" disabled style="border-color:var(--bad);color:var(--bad)">In Flow-Papierkorb</button></div>
+          <p class="empty" style="margin-top:6px">Entfernt Medien aus dem Flow-Projekt, nicht von <span data-place="computer">diesem Mac</span>. Heruntergeladene Dateien bleiben erhalten.</p>
           <div class="lib" id="l_list"></div>
         </div>
       </section>
@@ -408,14 +510,22 @@ audio{width:100%;margin-top:8px;filter:invert(1) hue-rotate(180deg)}
 
     <aside class="side">
       <section>
-        <h2>Monitor</h2>
-        <div class="card"><div id="pacing"></div><div id="jobs"><p class="empty">Nothing queued yet.</p></div></div>
+        <h2>Status & Jobs</h2>
+        <div class="card"><div id="pacing"></div>
+          <div id="latestRun" hidden>
+            <p id="latestRunStatus" class="empty" aria-live="polite"></p>
+            <div class="rowbtns">
+              <button type="button" class="btn small ghost" id="prepareVoice">Stimme vorbereiten</button>
+              <button type="button" class="btn small" id="useLatestRun" hidden>Clips in den Schnitt übernehmen</button>
+            </div>
+          </div>
+          <div id="jobs"><p class="empty">Keine Aufgaben in der Warteschlange.</p></div></div>
       </section>
       <section id="galCard">
-        <h2>Gallery <small>saved on <span data-place="computer">this Mac</span></small></h2>
+        <h2>Galerie <small>gespeichert auf <span data-place="computer">diesem Mac</span></small></h2>
         <div class="card">
           <select id="galProject"></select>
-          <div class="rowbtns" style="margin-top:8px"><button type="button" class="btn small ghost" id="galTrashDir" style="border-color:var(--bad);color:var(--bad)">Move this folder to <span data-place="bin">the Mac's Trash</span></button></div>
+          <div class="rowbtns" style="margin-top:8px"><button type="button" class="btn small ghost" id="galTrashDir" style="border-color:var(--bad);color:var(--bad)">Ordner in <span data-place="bin">den Papierkorb</span> verschieben</button></div>
           <p class="empty" id="galInfo" style="margin-top:10px"></p>
           <div class="gal" id="gal"></div>
         </div>
@@ -425,12 +535,12 @@ audio{width:100%;margin-top:8px;filter:invert(1) hue-rotate(180deg)}
 </div>
 
 <div class="rollbar"><div class="in">
-  <div class="est"><b id="estNum">Ready</b><span id="estSub">pick a tab to begin</span></div>
-  <button class="roll" id="roll">Roll</button>
+  <div class="est"><b id="estNum">Bereit</b><span id="estSub">Wähle einen Tab zum Starten</span></div>
+  <button class="roll" id="roll">Generieren</button>
 </div></div>
 
-<dialog id="picker"><h2 style="font-size:34px">Pick from Flow</h2><p class="empty">Media already in the open Flow project.</p><div class="lib" id="pickList"></div><div style="margin-top:16px"><button class="btn small ghost" onclick="picker.close()">Close</button></div></dialog>
-<dialog id="viewer"><div class="viewbar"><button type="button" class="btn small ghost" id="viewerTrash" style="border-color:var(--bad);color:var(--bad)">Move to <span data-place="bin">the Mac's Trash</span></button><button type="button" class="btn small" onclick="viewer.close()" autofocus>Close</button></div><div id="viewerBody"></div><p class="empty" id="viewerPath"></p></dialog>
+<dialog id="picker"><h2 style="font-size:34px">Aus Flow wählen</h2><p class="empty">Medien aus dem geöffneten Flow-Projekt.</p><div class="lib" id="pickList"></div><div style="margin-top:16px"><button class="btn small ghost" onclick="picker.close()">Schließen</button></div></dialog>
+<dialog id="viewer"><div class="viewbar"><button type="button" class="btn small ghost" id="viewerTrash" style="border-color:var(--bad);color:var(--bad)">In <span data-place="bin">den Papierkorb</span> verschieben</button><button type="button" class="btn small" onclick="viewer.close()" autofocus>Schließen</button></div><div id="viewerBody"></div><p class="empty" id="viewerPath"></p></dialog>
 <input type="file" id="file" hidden>
 <script>
 const TOKEN = "__FLOW_TOKEN__";
@@ -446,27 +556,86 @@ const api = async (method, body = {}) => {
 };
 const media = (path) => `/media?token=${TOKEN}&path=${encodeURIComponent(path)}`;
 const toast = (msg, bad) => { const t = Object.assign(document.createElement("div"), { className: "toast" + (bad ? " bad" : ""), textContent: msg }); document.body.append(t); setTimeout(() => t.remove(), bad ? 7000 : 3200); };
-const guard = () => { if (!LIVE) { toast("Not connected — start Flow Studio first.", true); return false; } return true; };
+const guard = () => { if (!LIVE) { toast("Starte zuerst Flow Studio.", true); return false; } return true; };
 
 // Prices Flow quotes on a Pro plan, x1 take.
-const VIDEO_COST = { "Omni 1.1 Flash": { "360p": { 4: 4, 6: 5, 8: 6, 10: 7 }, "720p": { 4: 7, 6: 10, 8: 12, 10: 15 } }, "Veo 3.1 - Lite": 10, "Veo 3.1 - Fast": 20, "Veo 3.1 - Quality": 100 };
+const VIDEO_COST = {
+  "Veo 3.1 - Lite": 10,
+  "Veo 3.1 - Fast": 20,
+  "Veo 3.1 - Quality": 100,
+  "Omni 1.1 Flash": { "360p": { 4: 4, 6: 5, 8: 6, 10: 7 }, "720p": { 4: 7, 6: 10, 8: 12, 10: 15 } },
+  "Omni 1.2 Flash": { "360p": { 4: 4, 6: 5, 8: 6, 10: 7 }, "720p": { 4: 7, 6: 10, 8: 12, 10: 15 } },
+};
+const DEFAULT_DECKEL = 60;
+const DECKEL_KEY = "flow-studio-credit-limits";
+const deckelKey = (cfg) => JSON.stringify([cfg.project.trim().replace(/[^\w.-]+/g, "_") || "MyFilm", cfg.aspect]);
+function getDeckel(cfg) {
+  try {
+    const value = JSON.parse(localStorage.getItem(DECKEL_KEY) || "{}")?.[deckelKey(cfg)];
+    if (Number.isSafeInteger(value) && value >= 0) return value;
+  } catch {}
+  return DEFAULT_DECKEL;
+}
+function pricePerTake(cfg) {
+  const price = VIDEO_COST[cfg.model];
+  return typeof price === "number" ? price : price?.[cfg.resolution]?.[cfg.duration] ?? 10;
+}
 const blank = () => ({ prompt: "", technique: "", chain: false, match: false, first: null, last: null, refs: [] });
 const DEFAULTS = {
   tab: "cast",
   frames: { project: "MyFilm", aspect: "16:9", variants: 1, engine: "exact", scenes: [blank()] },
-  shots: { project: "MyFilm", model: "Omni 1.1 Flash", aspect: "16:9", duration: 8, resolution: "720p", variants: 1, quality: "original", max: 25, scenes: [blank()] },
-  narrate: { project: "MyFilm", engine: "gemini", geminiVoice: "Charon", macVoice: "Zoe (Premium)", text: "", style: "" },
+  shots: { project: "MyFilm", model: "Veo 3.1 - Lite", aspect: "16:9", duration: 8, resolution: "720p", variants: 1, quality: "original", max: 15, scenes: [blank()] },
+  narrate: { project: "MyFilm", text: "" },
   cut: { project: "MyFilm", music: null, voiceover: null, hold: true, clips: [] },
   captions: { video: null, style: "bold", position: "bottom", size: 100, colors: {}, text: "" },
 };
-const S = Object.assign(structuredClone(DEFAULTS), JSON.parse(localStorage.getItem("flow-studio-v2") || "{}"));
+function loadStudioState() {
+  const state = structuredClone(DEFAULTS);
+  try {
+    const stored = JSON.parse(localStorage.getItem("flow-studio-v2") || "{}");
+    if (!stored || typeof stored !== "object") return state;
+    for (const section of ["frames", "shots", "narrate", "cut", "captions"]) {
+      Object.assign(state[section], stored[section]);
+    }
+    if (state.cut.voiceover?.humanConfirmed !== true) state.cut.voiceover = null;
+    for (const section of ["frames", "shots"]) {
+      if (!Array.isArray(state[section].scenes)) state[section].scenes = [blank()];
+      else state[section].scenes = state[section].scenes.map((scene) => ({ ...blank(), ...scene, refs: Array.isArray(scene?.refs) ? scene.refs : [] }));
+    }
+    if (Object.hasOwn(VIDEO_COST, stored.shots?.model ?? "")) state.shots.model = stored.shots.model;
+    else state.shots.model = DEFAULTS.shots.model;
+    if (state.shots.quality !== "original" && state.shots.quality !== "upscaled") state.shots.quality = DEFAULTS.shots.quality;
+    if (["cast", "frames", "shots", "narrate", "restyle", "cut", "captions", "library"].includes(stored.tab)) state.tab = stored.tab;
+    if (typeof stored.videoRun?.project === "string" && Array.isArray(stored.videoRun.ids) && stored.videoRun.ids.every((id) => typeof id === "string")) state.videoRun = stored.videoRun;
+  } catch (error) {
+    console.warn("Gespeicherter Studio-Entwurf konnte nicht geladen werden.", error);
+  }
+  return state;
+}
+const S = loadStudioState();
+const savedOmni = S.shots.model.startsWith("Omni") && S.shots.model;
+const savedOverDeckel = savedOmni && S.shots.scenes.filter((scene) => scene.prompt.trim()).length *
+  pricePerTake(S.shots) * S.shots.variants > getDeckel(S.shots);
+if (savedOmni && (savedOverDeckel || !localStorage.getItem("flow-studio-model-pinned"))) {
+  S.shots.model = DEFAULTS.shots.model;
+  S.shots.max = Math.max(DEFAULTS.shots.max, pricePerTake(S.shots) * S.shots.variants);
+  localStorage.removeItem("flow-studio-model-pinned");
+  $("#s_model_note").hidden = false;
+  $("#s_model_note").textContent = savedOverDeckel
+    ? `Gespeichertes Modell ${savedOmni} lag über dem Deckel. Veo 3.1 Lite ist jetzt ausgewählt.`
+    : "Veo 3.1 Lite ist jetzt ausgewählt. Omni nur mit Freigabe.";
+}
 const save = () => localStorage.setItem("flow-studio-v2", JSON.stringify(S));
-let TECH = [], VOICES = { gemini: [], mac: [] }, CAST = [], LIB = [], GAL = [], castImage = null, pickTarget = null, busy = false;
+let TECH = [], VOICES = { gemini: [] }, CAST = [], LIB = [], GAL = [], castImage = null, pickTarget = null, busy = false, flowReady = false;
 
 /* ---------- tabs ---------- */
 function showTab(name) {
   S.tab = name; save();
-  $$("#tabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === name));
+  $$("#tabs button").forEach((b) => {
+    b.classList.toggle("on", b.dataset.tab === name);
+    if (b.dataset.tab === name) b.setAttribute("aria-current", "step");
+    else b.removeAttribute("aria-current");
+  });
   $$(".panel").forEach((p) => p.classList.toggle("on", p.dataset.panel === name));
   // Each tab shows the files it can use. Voice has its own narration list and Library its own Flow list, so the
   // gallery would only be in the way there.
@@ -481,17 +650,16 @@ $("#tabs").addEventListener("click", (e) => { const b = e.target.closest("button
 
 /* ---------- segmented controls ---------- */
 const SEGS = {
-  f_aspect: { get: () => S.frames.aspect, set: (v) => (S.frames.aspect = v), opts: ["16:9", "9:16", "1:1", "4:3", "3:4"] },
+  f_aspect: { get: () => S.frames.aspect, set: (v) => (S.frames.aspect = v), opts: ["16:9", "9:16", "1:1", "4:3", "3:4"], labels: { "16:9": "16:9 · YouTube", "9:16": "9:16 · Reels / Shorts", "1:1": "1:1 · Quadrat", "4:3": "4:3", "3:4": "3:4" } },
   f_variants: { get: () => S.frames.variants, set: (v) => (S.frames.variants = +v), opts: [1, 2, 3, 4] },
-  f_engine: { get: () => S.frames.engine, set: (v) => (S.frames.engine = v), opts: ["exact", "agent"], labels: { exact: "One by one", agent: "Flow agent · all at once" } },
-  s_aspect: { get: () => S.shots.aspect, set: (v) => (S.shots.aspect = v), opts: ["16:9", "9:16"] },
+  f_engine: { get: () => S.frames.engine, set: (v) => (S.frames.engine = v), opts: ["exact", "agent"], labels: { exact: "Einzeln (präzise)", agent: "Flow-Agent (alle zugleich)" } },
+  s_aspect: { get: () => S.shots.aspect, set: (v) => (S.shots.aspect = v), opts: ["16:9", "9:16"], labels: { "16:9": "16:9 · YouTube / Web / X", "9:16": "9:16 · Shorts / Reels / TikTok / WhatsApp" } },
   s_duration: { get: () => S.shots.duration, set: (v) => (S.shots.duration = +v), opts: [4, 6, 8, 10] },
   s_resolution: { get: () => S.shots.resolution, set: (v) => (S.shots.resolution = v), opts: ["360p", "720p"] },
-  s_quality: { get: () => S.shots.quality, set: (v) => (S.shots.quality = v), opts: ["original", "upscaled"], labels: { original: "720p", upscaled: "1080p" } },
+  s_quality: { get: () => S.shots.quality, set: (v) => (S.shots.quality = v), opts: ["original", "upscaled"], labels: { original: "Original · schneller", upscaled: "1080p Upscale · 0 €" } },
   s_variants: { get: () => S.shots.variants, set: (v) => (S.shots.variants = +v), opts: [1, 2, 3, 4] },
-  cap_pos: { get: () => (typeof S.captions.position === "string" ? S.captions.position : ""), set: (v) => { S.captions.position = v; capPreviewSoon(); }, opts: ["bottom", "middle", "top"], labels: { bottom: "Bottom", middle: "Middle", top: "Top" } },
-  cap_letters: { get: () => capLetters(S.captions.style), set: (v) => { (S.captions.letters ??= {})[S.captions.style] = v; capPreviewSoon(); }, opts: ["as_said", "capitals", "lowercase"], labels: { as_said: "Normal", capitals: "CAPS", lowercase: "lower" } },
-  n_engine: { get: () => S.narrate.engine, set: (v) => (S.narrate.engine = v), opts: ["gemini", "mac"], labels: { gemini: "Google AI Studio", get mac() { return PLACE.local_engine; } } },
+  cap_pos: { get: () => (typeof S.captions.position === "string" ? S.captions.position : ""), set: (v) => { S.captions.position = v; capPreviewSoon(); }, opts: ["bottom", "middle", "top"], labels: { bottom: "Unten", middle: "Mitte", top: "Oben" } },
+  cap_letters: { get: () => capLetters(S.captions.style), set: (v) => { (S.captions.letters ??= {})[S.captions.style] = v; capPreviewSoon(); }, opts: ["as_said", "capitals", "lowercase"], labels: { as_said: "Normal", capitals: "GROSS", lowercase: "klein" } },
 };
 function renderSegs() {
   for (const [key, cfg] of Object.entries(SEGS)) {
@@ -504,6 +672,7 @@ function renderSegs() {
 document.addEventListener("click", (e) => {
   const b = e.target.closest("[data-seg] button"); if (!b || b.disabled) return;
   SEGS[b.parentElement.dataset.seg].set(b.dataset.v);
+  save();
   renderAll();
 });
 
@@ -513,11 +682,12 @@ function slotHtml(kind, i, val, label) {
   const pic = val?.path && /\.(jpe?g|png|webp|gif)$/i.test(val.path);
   return `<div class="slot" data-slot="${kind}" data-i="${i}">${pic ? `<img src="${media(val.path)}">` : ""}
     ${val ? `<button class="x" data-clear="${kind}" data-i="${i}">×</button><span class="tag">${esc(name)}</span>`
-          : `<span>${label}</span><span class="two"><button type="button" data-src="upload">Upload</button><button type="button" data-src="flow">${/music|voiceover/.test(kind) ? "My narrations" : "From Flow"}</button></span>`}</div>`;
+          : `<span>${label}</span><span class="two"><button type="button" data-src="upload">${kind === "voiceover" ? "Echte Aufnahme hochladen" : "Hochladen"}</button>${kind === "voiceover" ? "" : `<button type="button" data-src="flow">${kind === "music" ? "Meine Audiodateien" : "Aus Flow"}</button>`}</span>`}</div>`;
 }
 function setSlot(kind, idx, val) {
   if (kind === "capvideo") return void setCapVideo(val);
-  if (kind === "cast") castImage = val;
+  if (kind === "anchor") S.shots.anchor = val;
+  else if (kind === "cast") castImage = val;
   else if (kind === "music" || kind === "voiceover") S.cut[kind] = val;
   else if (kind === "clip") { (S.cut.clips ??= []); if (val) S.cut.clips.push(val); }
   else if (kind.startsWith("ref")) { const [, group, i, j] = kind.split(":"); const sc = S[group].scenes[+i]; val ? (sc.refs[+j] = val) : sc.refs.splice(+j, 1); }
@@ -536,31 +706,34 @@ document.addEventListener("click", (e) => {
   }
 });
 $("#file").addEventListener("change", async (e) => {
-  const f = e.target.files[0]; e.target.value = ""; if (!f || !pickTarget || !guard()) return;
+  const f = e.target.files[0], target = pickTarget;
+  e.target.value = "";
+  if (!f || !target || !guard()) return;
+  if (target.kind === "voiceover" && !confirm("Ist das eine echte menschliche Sprecheraufnahme?")) return;
   try {
     const res = await fetch(`/api/upload?name=${encodeURIComponent(f.name)}`, { method: "POST", headers: { "x-flow-token": TOKEN }, body: f });
     const data = await res.json(); if (!res.ok) throw new Error(data.error);
-    setSlot(pickTarget.kind, pickTarget.i, { path: data.path, name: f.name });
+    setSlot(target.kind, target.i, { path: data.path, name: f.name, ...(target.kind === "voiceover" ? { humanConfirmed: true } : {}) });
   } catch (err) { toast(err.message, true); }
 });
 async function openPicker(audioOnly) {
   $("#picker h2").textContent = "Pick from Flow"; $("#picker p.empty").textContent = "Media already in the open Flow project.";
   $("#pickList").innerHTML = `<p class="empty">Reading your Flow project…</p>`; picker.showModal();
   if (audioOnly) {
-    $("#picker h2").textContent = "Pick a narration"; $("#picker p.empty").textContent = `Narrations saved on ${PLACE.computer}. To use music, upload it instead.`;
+    $("#picker h2").textContent = "Musik wählen"; $("#picker p.empty").textContent = "Keine gespeicherte Musik gefunden. Du kannst eine Audiodatei hochladen.";
     try {
       const { projects } = await api("outputs");
-      const takes = projects.flatMap((p) => p.files.filter((f) => f.kind === "audio").map((f) => ({ path: f.path, name: `${p.name} / ${f.name}`, mtime: f.mtime }))).sort((a, b) => b.mtime - a.mtime);
-      $("#pickList").innerHTML = takes.map((t) => `<button data-audio="${esc(t.path)}" data-name="${esc(t.name)}"><span>${esc(t.name)}</span><em>audio</em></button>`).join("") || `<p class="empty">No narrations saved yet — record one in the Voice tab.</p>`;
+      const takes = projects.filter((project) => project.name !== "_preview").flatMap((p) => p.files.filter((f) => f.kind === "audio" && !/^narration-/i.test(f.name)).map((f) => ({ path: f.path, name: `${p.name} / ${f.name}`, mtime: f.mtime }))).sort((a, b) => b.mtime - a.mtime);
+      $("#pickList").innerHTML = takes.map((t) => `<button data-audio="${esc(t.path)}" data-name="${esc(t.name)}"><span>${esc(t.name)}</span><em>audio</em></button>`).join("") || `<p class="empty">Noch keine Sprecheraufnahmen gespeichert.</p>`;
     } catch (err) { $("#pickList").innerHTML = `<p class="empty" style="color:var(--bad)">${esc(err.message)}</p>`; }
     return;
   }
   try {
-    if (!LIB.length) LIB = await api("assets");
-    $("#pickList").innerHTML = LIB.map((a, n) => `<button data-n="${n}"><span>${esc(a.name)}</span><em>${a.kind}</em></button>`).join("") || `<p class="empty">Nothing in the project yet.</p>`;
+    const assets = await api("assets", { kind: "image" });
+    $("#pickList").innerHTML = assets.map((asset) => `<button data-image-asset="${esc(asset.name)}">${esc(asset.name)}</button>`).join("") || `<p class="empty">Im Flow-Projekt sind noch keine Bilder vorhanden.</p>`;
   } catch (err) { $("#pickList").innerHTML = `<p class="empty" style="color:var(--bad)">${esc(err.message)}</p>`; }
 }
-$("#pickList").addEventListener("click", (e) => { const b = e.target.closest("button[data-n]"); if (!b) return; setSlot(pickTarget.kind, pickTarget.i, { asset: LIB[+b.dataset.n].name }); picker.close(); });
+$("#pickList").addEventListener("click", (e) => { const b = e.target.closest("button[data-image-asset]"); if (!b || !pickTarget) return; setSlot(pickTarget.kind, pickTarget.i, { asset: b.dataset.imageAsset }); picker.close(); });
 
 /* ---------- cast ---------- */
 function renderCast() {
@@ -614,31 +787,49 @@ $("#castCreate").onclick = async () => {
 /* ---------- scene cards (frames + shots) ---------- */
 function sceneCards(group) {
   const video = group === "shots", list = S[group].scenes;
-  const cats = { camera: "Camera", product: "Product", transition: "Transitions (need first + last frame)", image: "Image commands" };
+  const cats = { camera: "Kamerabewegung", product: "Produkt & Fokus", transition: "Übergänge (benötigt Start- & Endbild)", image: "Bildstile" };
   return list.map((sc, i) => {
     const t = TECH.find((x) => x.id === sc.technique);
     return `<div class="card scene" data-group="${group}" data-i="${i}"><div class="no">${String(i + 1).padStart(2, "0")}</div>
-      <label class="f">${video ? "What happens in this shot" : "What this frame shows"}</label>
-      <textarea data-k="prompt" placeholder="${video ? "The wall cracks and collapses into steps, he climbs them" : "He stands on a path facing a huge stone wall, overcast sky"}">${esc(sc.prompt)}</textarea>
-      <label class="f">Film technique</label>
-      <select data-k="technique"><option value="">None</option>${Object.entries(cats).map(([c, l]) => `<optgroup label="${l}">${TECH.filter((x) => x.category === c).map((x) => `<option value="${x.id}" ${x.id === sc.technique ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</optgroup>`).join("")}</select>
-      ${t ? `<div class="phrase">${t.needs ? `<b>Needs: ${esc(t.needs)}.</b> ` : ""}Adds: “${esc(t.phrase)}”</div>` : ""}
-      ${video ? `<label class="f">Frames (first → last)</label><div class="slots">${sc.chain ? `<div class="slot" style="cursor:default"><span class="tag">↳ last frame of shot ${i}</span></div>` : slotHtml(`first:${group}:${i}`, i, sc.first, "First frame")}${slotHtml(`last:${group}:${i}`, i, sc.last, "Last frame")}</div>` : ""}
-      <label class="f">References (character, product — max 3)</label>
-      <div class="slots">${sc.refs.map((r, j) => slotHtml(`ref:${group}:${i}:${j}`, `${i}:${j}`, r, "")).join("")}${sc.refs.length < 3 ? slotHtml(`ref:${group}:${i}:${sc.refs.length}`, `${i}:${sc.refs.length}`, null, "Reference") : ""}</div>
-      ${i > 0 && video ? `<label class="check"><input type="checkbox" data-k="chain" ${sc.chain ? "checked" : ""}>Continue from shot ${i} (seamless stitch)</label>` : ""}
-      ${i > 0 && !video ? `<label class="check"><input type="checkbox" data-k="match" ${sc.match ? "checked" : ""}>Match previous frame (same character drawing, palette and style)</label>` : ""}
-      <div class="bar"><button class="btn small ghost" data-act="up">↑</button><button class="btn small ghost" data-act="down">↓</button><button class="btn small ghost" data-act="dup">Duplicate</button><button class="btn small ghost" data-act="del">Delete</button></div></div>`;
+      <label class="f">${video ? "Was in diesem Shot passiert" : "Was dieser Frame zeigt"}</label>
+      <textarea data-k="prompt" placeholder="${video ? "Cinematic medium tracking shot, @Subject in motion, soft rim lighting, natural room tone. Music: none" : "Er steht auf einem Pfad vor einer großen Steinmauer, bedeckter Himmel"}">${esc(sc.prompt)}</textarea>
+      <div class="rowbtns" style="margin:4px 0 8px">
+        <button type="button" class="btn small ghost" data-helper="clean-audio">+ Audio-Card (Music: none)</button>
+        <button type="button" class="btn small ghost" data-helper="director-template">+ Regie-Blueprint</button>
+        <button type="button" class="btn small ghost" data-helper="polish-prompt">✨ Prompt veredeln</button>
+      </div>
+      ${video && /["'„“]/.test(sc.prompt) ? `<div class="phrase" style="border-color:var(--warn);color:var(--warn)">💡 <b>Expert Tip:</b> Keine Anführungszeichen für Dialog nutzen – stattdessen Doppelpunkt verwenden (z. B. <i>Person says: Hallo</i>), damit Veo keinen Text ins Bild einbrennt.</div>` : ""}
+      <label class="f">Film-Technik / Kamera-Effekt</label>
+      <select data-k="technique"><option value="">Keine</option>${Object.entries(cats).map(([c, l]) => `<optgroup label="${l}">${TECH.filter((x) => x.category === c).map((x) => `<option value="${x.id}" ${x.id === sc.technique ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</optgroup>`).join("")}</select>
+      ${t ? `<div class="phrase">${t.needs ? `<b>Erfordert: ${esc(t.needs)}.</b> ` : ""}Ergänzt: „${esc(t.phrase)}“</div>` : ""}
+      ${video ? `<label class="f">Frames (Startbild → Endbild)</label><div class="slots">${sc.chain ? `<div class="slot" style="cursor:default"><span class="tag">↳ Letztes Bild von Shot ${i}</span></div>` : slotHtml(`first:${group}:${i}`, i, sc.first, "Startbild")}${slotHtml(`last:${group}:${i}`, i, sc.last, "Endbild")}</div>` : ""}
+      <label class="f">Referenzen (Charakter, Produkt — max. 3)</label>
+      <div class="slots">${sc.refs.map((r, j) => slotHtml(`ref:${group}:${i}:${j}`, `${i}:${j}`, r, "")).join("")}${sc.refs.length < 3 ? slotHtml(`ref:${group}:${i}:${sc.refs.length}`, `${i}:${sc.refs.length}`, null, "Referenz") : ""}</div>
+      ${i > 0 && video ? `<label class="check"><input type="checkbox" data-k="chain" ${sc.chain ? "checked" : ""}>Nahtlos an Shot ${i} anknüpfen (unterbrechungsfrei)</label>` : ""}
+      ${i > 0 && !video ? `<label class="check"><input type="checkbox" data-k="match" ${sc.match ? "checked" : ""}>An vorherigen Frame anpassen (gleicher Zeichenstil & Farbpalette)</label>` : ""}
+      <div class="bar"><button class="btn small ghost" data-act="up">↑</button><button class="btn small ghost" data-act="down">↓</button><button class="btn small ghost" data-act="dup">Duplizieren</button><button class="btn small ghost" data-act="del">Löschen</button></div></div>`;
   }).join("");
+}
+function renderStoryboardStrip() {
+  const strip = $("#storyboardStrip");
+  const list = S.shots.scenes;
+  $("#anchorSlot").innerHTML = slotHtml("anchor", 0, S.shots.anchor, "Freigegebenes Referenzbild") +
+    '<p class="empty">Das Referenzbild startet die erste Szene, sofern kein eigenes Startbild gesetzt ist. Verkettete Szenen übernehmen das vorherige Endbild. Flow unterstützt in diesem Modus Start- und Endbilder.</p>';
+  strip.innerHTML = list.map((sc, i) => `
+    <button type="button" class="btn small ghost" data-jump-scene="${i}" style="white-space:nowrap;padding:4px 8px;font-size:11px">
+      <b>${String(i + 1).padStart(2, "0")}</b> · ${S.shots.model.startsWith("Omni") ? S.shots.duration : 8} s
+    </button>
+  `).join("") + `<button type="button" class="btn small ghost" data-add="shots" style="white-space:nowrap;padding:4px 8px;font-size:11px;border-style:dashed">+ Neuer Shot</button>`;
 }
 function renderScenes() {
   $("#f_scenes").innerHTML = sceneCards("frames");
   $("#s_scenes").innerHTML = sceneCards("shots");
-  $("#f_count").textContent = `${S.frames.scenes.length} frame${S.frames.scenes.length > 1 ? "s" : ""}`;
-  $("#s_count").textContent = `${S.shots.scenes.length} shot${S.shots.scenes.length > 1 ? "s" : ""}`;
+  $("#f_count").textContent = `${S.frames.scenes.length} Frame${S.frames.scenes.length > 1 ? "s" : ""}`;
+  $("#s_count").textContent = `${S.shots.scenes.length} Shot${S.shots.scenes.length > 1 ? "s" : ""}`;
+  renderStoryboardStrip();
   $("#f_engineNote").textContent = S.frames.engine === "agent"
-    ? "Flow's agent renders every frame at once (about a minute for 30) and rewrites each prompt itself. No references, no frame matching."
-    : "Each frame runs on its own with your exact prompt, references and matching — about a minute each.";
+    ? "Flows Agent rendert alle Frames auf einmal (ca. 1 Min. für 30) und optimiert die Prompts automatisch."
+    : "Jeder Frame wird einzeln mit deinem exakten Prompt, Referenzen und Bildabgleich generiert (ca. 1 Min. pro Frame).";
 }
 document.addEventListener("input", (e) => {
   const k = e.target.dataset.k; if (!k) return;
@@ -647,6 +838,45 @@ document.addEventListener("input", (e) => {
   sc[k] = e.target.type === "checkbox" ? e.target.checked : e.target.value;
   if (k === "chain" && sc.chain) sc.first = null;
   save(); if (k !== "prompt") renderAll(); else estimate();
+});
+document.addEventListener("change", (e) => {
+  if (e.target.dataset.k === "prompt") renderAll();
+});
+document.addEventListener("click", (e) => {
+  const helper = e.target.closest("[data-helper]");
+  if (!helper) return;
+  const card = helper.closest(".scene"), group = card.dataset.group, i = +card.dataset.i, sc = S[group].scenes[i];
+  if (helper.dataset.helper === "clean-audio") {
+    if (!/music:\s*none/i.test(sc.prompt)) {
+      sc.prompt = (sc.prompt.trim() + " Ambient noise: natural room tone. Music: none.").trim();
+    }
+  } else if (helper.dataset.helper === "director-template") {
+    if (!sc.prompt.trim()) {
+      sc.prompt = "Cinematic tracking shot, @Subject in motion, modern setting, soft natural lighting, room tone. Music: none";
+    }
+  } else if (helper.dataset.helper === "polish-prompt") {
+    let p = sc.prompt.trim();
+    if (!p) {
+      sc.prompt = "Cinematic slow dolly-in, @Subject in motion, clean natural lighting, 35mm lens, atmospheric room tone. Music: none";
+    } else {
+      if (!/dolly|tracking|zoom|shot|pan|close-up|wide/i.test(p)) p = "Cinematic slow tracking shot, " + p;
+      if (!/lighting|sunlight|illumination/i.test(p)) p += ", soft natural lighting";
+      if (!/room tone|ambient/i.test(p)) p += ", atmospheric room tone";
+      if (!/music:\s*none/i.test(p)) p += ". Music: none";
+      sc.prompt = p;
+    }
+    toast("Prompt magisch veredelt! ✨");
+  }
+  save(); renderAll();
+});
+document.addEventListener("click", (e) => {
+  const jump = e.target.closest("[data-jump-scene]"); if (!jump) return;
+  const card = $(`[data-group="shots"][data-i="${jump.dataset.jumpScene}"]`);
+  if (card) {
+    card.scrollIntoView({ behavior: "smooth", block: "center" });
+    card.style.outline = "2px solid var(--tally)";
+    setTimeout(() => (card.style.outline = ""), 1400);
+  }
 });
 document.addEventListener("click", (e) => {
   const act = e.target.closest("[data-act]"); if (!act) return;
@@ -671,62 +901,76 @@ function splitScript(text) {
   for (const line of lines) { if (numbered ? label.test(line) : !line.trim()) flush(); if (line.trim()) cur.push(numbered ? line.replace(label, "") : line.trim()); }
   flush(); return out;
 }
+const SCRIPT_TEMPLATES = {
+  "15s": [
+    "Scene 1: Eye-level locked-off medium close-up, @Subject directly looking at camera, speaking with natural engaging energy, clean modern studio lighting, 35mm lens, atmospheric room tone. Music: none",
+    "Scene 2: Slow smooth tracking shot, @Subject revealing key solution with confident hand gesture, balanced natural light, shallow depth of field, steady ambient room tone. Music: none"
+  ],
+  "30s": [
+    "Scene 1: Eye-level locked-off medium close-up, @Subject directly addressing the viewer, compelling hook expression, clean modern studio lighting. Music: none",
+    "Scene 2: Slow smooth dolly-in, close-up of problem or obstacle being examined, high textural clarity, focused directional lighting. Music: none",
+    "Scene 3: Medium tracking shot, @Subject demonstrating the breakthrough solution, dynamic smooth camera motion, bright daylight diffusion. Music: none",
+    "Scene 4: Eye-level steady shot, @Subject with confident call-to-action gesture, clean modern background blur, atmospheric room tone. Music: none"
+  ],
+  "60s": [
+    "Scene 1: Eye-level locked-off medium close-up, @Subject delivering opening hook straight to camera, clean modern studio lighting, 35mm lens. Music: none",
+    "Scene 2: Slow smooth tracking shot, modern office setting, showcasing common friction or pain point, natural ambient lighting. Music: none",
+    "Scene 3: Close-up steady shot, hands interacting with the core product or process, sharp textural detail, balanced fill light. Music: none",
+    "Scene 4: Wide cinematic dolly-in, @Subject collaborating in open architectural space, soft volumetric sunlight. Music: none",
+    "Scene 5: Medium tracking shot, smooth camera movement revealing rapid positive transformation and results. Music: none",
+    "Scene 6: Close-up macro shot, satisfaction and precision, high-contrast clean studio lighting. Music: none",
+    "Scene 7: Eye-level locked-off medium shot, @Subject delivering final call-to-action with friendly confidence, atmospheric room tone. Music: none"
+  ],
+  "120s": Array.from({ length: 15 }, (_, i) => `Scene ${i + 1}: ${i === 0 ? "Eye-level locked-off medium close-up, @Subject introducing the deep-dive topic directly to camera" : i === 14 ? "Eye-level steady medium shot, @Subject summarizing key takeaways and call-to-action" : i % 2 === 0 ? "Slow smooth dolly-in, focusing on step " + Math.ceil(i/2) + " analysis and execution" : "Smooth steady tracking shot, demonstrating workflow mechanics in modern space"}, clean balanced lighting, natural room tone. Music: none`),
+  "180s": Array.from({ length: 23 }, (_, i) => `Scene ${i + 1}: ${i === 0 ? "Cinematic wide-to-medium slow dolly-in, @Subject setting the masterclass agenda" : i === 22 ? "Eye-level locked-off medium shot, @Subject concluding the full overview with key next steps" : "Smooth steady camera motion, module " + i + ", detailed technical presentation in architectural space"}, balanced daylight diffusion, natural room tone. Music: none`),
+  "300s": Array.from({ length: 38 }, (_, i) => `Scene ${i + 1}: ${i === 0 ? "Cinematic wide-to-medium slow dolly-in, @Subject introducing the 5-minute documentary" : i === 37 ? "Eye-level steady medium shot, @Subject delivering final summary and comprehensive call-to-action" : i % 2 === 0 ? "Slow smooth dolly-in, technical deep-dive and detailed presentation, module " + Math.ceil(i/2) : "Smooth steady tracking shot, demonstrative walkthrough in modern setting"}, balanced daylight diffusion, natural room tone. Music: none`),
+  "600s": Array.from({ length: 75 }, (_, i) => `Scene ${i + 1}: ${i === 0 ? "Cinematic wide master shot, slow dolly-in, @Subject opening the 10-minute keynote" : i === 74 ? "Eye-level locked-off medium shot, @Subject concluding the full comprehensive presentation" : i % 2 === 0 ? "Slow smooth camera movement, detailed demonstration and in-depth case study, chapter " + Math.ceil(i/2) : "Smooth steady tracking shot, showing practical application and workflow dynamics in architectural space"}, balanced natural lighting, natural room tone. Music: none`),
+  "b2b": [
+    "Scene 1: Eye-level locked-off medium close-up, @Subject in modern architectural office looking directly at camera, professional friendly expression. Natural room tone. Music: none",
+    "Scene 2: Slow smooth tracking shot, modern conference room, displaying analytical charts and strategy on tablet. Steady ambient light. Music: none",
+    "Scene 3: Medium shot, @Subject explaining complex process with clear structured hand gestures. Clean corporate lighting. Music: none",
+    "Scene 4: Eye-level steady medium shot, @Subject delivering confident conclusion and contact invitation. Warm ambient fill light. Music: none"
+  ],
+  "immo": [
+    "Scene 1: Wide cinematic slow dolly-in, exterior of modern luxury villa or architectural property, bright daylight, steady camera motion. Music: none",
+    "Scene 2: Smooth forward tracking shot through light-flooded living space, high ceilings, large windows with garden view. Music: none",
+    "Scene 3: Medium panning shot, high-end designer kitchen with marble island and premium appliances. Ambient room tone. Music: none",
+    "Scene 4: Slow cinematic pull-back, master bedroom with private terrace at golden hour. Soft atmospheric lighting. Music: none"
+  ],
+  "health": [
+    "Scene 1: Eye-level medium close-up, @Subject in bright modern health practice smiling warmly at camera. Clean daylight diffusion. Music: none",
+    "Scene 2: Slow smooth dolly-in, modern medical technology and clean aesthetic environment, reassuring atmosphere. Music: none",
+    "Scene 3: Medium shot, patient consultation with empathetic communication, warm natural room tone. Music: none",
+    "Scene 4: Eye-level steady shot, @Subject offering advice with trusted call-to-action. Bright clean studio lighting. Music: none"
+  ]
+};
+document.addEventListener("click", (e) => {
+  const tBtn = e.target.closest("[data-template]"); if (!tBtn) return;
+  const tpl = SCRIPT_TEMPLATES[tBtn.dataset.template];
+  if (!tpl) return;
+  const scriptEl = $("#s_script");
+  if (scriptEl) { scriptEl.value = tpl.join("\n\n"); toast(`Längen-Vorlage (${tBtn.dataset.template}) geladen.`); }
+});
 document.addEventListener("click", (e) => {
   const b = e.target.closest("[data-split]"); if (!b) return;
   const [group, mode] = b.dataset.split.split("-");
-  const parts = splitScript($("#f_script").value);
+  const scriptEl = $(group === "shots" ? "#s_script" : "#f_script");
+  const parts = splitScript(scriptEl ? scriptEl.value : "");
   if (!parts.length) return toast("Paste a script first.", true);
   const made = parts.map((prompt) => ({ ...blank(), prompt }));
   const keep = mode === "append" ? S[group].scenes.filter((x) => x.prompt.trim()) : [];
   S[group].scenes = [...keep, ...made].slice(0, 100); save(); renderAll();
-  toast(`${parts.length} frame(s) created`);
+  toast(`${parts.length} ${group === "shots" ? "shot(s)" : "frame(s)"} created`);
 });
 
 /* ---------- narrate ---------- */
 function renderNarrate() {
-  const mac = S.narrate.engine === "mac";
-  const list = (mac ? VOICES.mac : VOICES.gemini) ?? [];
-  const picked = mac ? S.narrate.macVoice : S.narrate.geminiVoice;
-  $("#n_voice").innerHTML = list.map((v) => `<option value="${v.name}" ${v.name === picked ? "selected" : ""}>${v.name} — ${v.description}</option>`).join("") || `<option value="">No voices found</option>`;
-  $("#n_styleWrap").style.display = mac ? "none" : "";
-  $("#n_engineNote").innerHTML = !mac
-    ? (VOICES.gemini_ready
-        ? "Google's own text-to-speech — the same voices Flow uses, free on the AI Studio tier, any length, and no Flow credits."
-        : `<b>Needs a free key.</b> Get one at <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a> and paste it below. Same voices as Flow, free, no length limit.`)
-    : `Spoken on ${PLACE.computer} — free, instant, any length. Quality depends on the installed voice: ${PLACE.platform === "win32" ? "add more English voices in <b>Settings → Time &amp; language → Speech</b> and they appear here" : "download a <b>Premium</b> English voice in System Settings → Accessibility → Spoken Content → System Voice → Manage Voices and it appears here automatically"}. ${(VOICES.mac ?? []).length} voice(s) available.`;
-  $("#n_keyWrap").hidden = mac;
-  $("#n_keyStatus").innerHTML = VOICES.gemini_ready
-    ? `A key is saved on ${PLACE.computer}. Paste a new one only to replace it.`
-    : `Paste it here, not into a chat — it's saved only on ${PLACE.computer} and checked with Google first.`;
-  const words = $("#n_text").value.trim().split(/\s+/).filter(Boolean).length;
-  const secs = Math.ceil(words / 2.5);
-  $("#n_fit").textContent = words ? `${words} words ≈ ${secs}s of speech. No length limit, no credits.` : "";
+  $("#n_recording").innerHTML = slotHtml("voiceover", 0, S.cut.voiceover, "Sprecheraufnahme");
+  const text = $("#n_text");
+  if (text.value !== S.narrate.text) text.value = S.narrate.text;
 }
-$("#n_text").addEventListener("input", () => { S.narrate.text = $("#n_text").value; save(); renderNarrate(); });
-$("#n_voice").addEventListener("change", () => { S.narrate[S.narrate.engine === "mac" ? "macVoice" : "geminiVoice"] = $("#n_voice").value; save(); });
-$("#n_style").addEventListener("input", () => { S.narrate.style = $("#n_style").value; save(); });
-$("#n_go").onclick = async () => {
-  if (!guard()) return;
-  const text = $("#n_text").value.trim(); if (!text) return toast("Write the line first.", true);
-  const eng = S.narrate.engine, mac = eng === "mac";
-  const voice = mac ? S.narrate.macVoice : S.narrate.geminiVoice;
-  const b = $("#n_go"); b.disabled = true; b.textContent = "Recording…";
-  try {
-    const out = await api("narrate", { project: $("#n_project").value.trim() || S.narrate.project, text, voice, engine: eng, style: mac ? undefined : $("#n_style").value.trim() || undefined });
-    {
-      $("#n_out").innerHTML = `<audio controls src="${media(out.output)}&t=${Date.now()}"></audio><p class="empty" style="margin-top:8px">${out.duration.toFixed(1)}s · free · ${esc(out.output)}</p>
-        <div class="rowbtns"><button class="btn small" data-usevo="${esc(out.output)}">Use in Cut</button></div>`;
-      loadGallery();
-    }
-  } catch (err) { $("#n_out").innerHTML = `<p class="empty" style="color:var(--bad);white-space:pre-wrap">${esc(err.message)}</p>`; toast(err.message, true); }
-  b.disabled = false; b.textContent = "Record take";
-};
-
-$("#n_out").addEventListener("click", (e) => {
-  const u = e.target.closest("[data-usevo]"); if (!u) return;
-  S.cut.voiceover = { path: u.dataset.usevo, name: u.dataset.usevo.split(/[\\/]/).pop() };
-  save(); renderAll(); showTab("cut"); toast("Narration loaded into Cut");
-});
+$("#n_toCut").onclick = () => showTab("cut");
+$("#n_text").addEventListener("input", () => { S.narrate.text = $("#n_text").value; save(); });
 
 /* ---------- restyle ---------- */
 $("#e_load").onclick = async () => {
@@ -776,21 +1020,6 @@ $("#k_go").onclick = async () => {
   } catch (err) { $("#k_info").textContent = err.message; toast(err.message, true); }
 };
 
-$("#n_keysave").onclick = async () => {
-  const key = $("#n_key").value.trim(); if (!key) return toast("Paste your key first.", true);
-  if (!guard()) return;
-  const b = $("#n_keysave"); b.disabled = true; b.textContent = "Checking…";
-  try {
-    const out = await api("set_key", { key });
-    $("#n_key").value = "";
-    VOICES = await api("voices");
-    renderNarrate();
-    $("#n_keyStatus").textContent = `Saved — Google accepted it (ends in …${out.ending}). Google voices are ready.`;
-    toast("Key saved");
-  } catch (err) { $("#n_keyStatus").innerHTML = `<span style="color:var(--bad)">${esc(err.message)}</span>`; }
-  b.disabled = false; b.textContent = "Save key";
-};
-
 /* ---------- cut ---------- */
 function renderClips() {
   const list = S.cut.clips ?? [];
@@ -816,18 +1045,382 @@ $("#pickList").addEventListener("click", (e) => { const b = e.target.closest("bu
 $("#pickList").addEventListener("click", (e) => { const b = e.target.closest("button[data-film]"); if (!b) return; if (filmFor === "captions") { picker.close(); return void setCapVideo({ path: b.dataset.film, name: b.dataset.name }); } (S.cut.clips ??= []).push({ path: b.dataset.film, name: b.dataset.name }); save(); renderClips(); picker.close(); });
 $("#c_vol").oninput = (e) => ($("#c_volOut").textContent = e.target.value + "%");
 $("#c_clipvol").oninput = (e) => ($("#c_clipVolOut").textContent = e.target.value + "%");
+document.addEventListener("click", (e) => {
+  const m = e.target.closest("[data-mix]"); if (!m) return;
+  const mix = m.dataset.mix;
+  if (mix === "voice") $("#c_vol").value = 15;
+  else if (mix === "cinema") $("#c_vol").value = 25;
+  else if (mix === "music") $("#c_vol").value = 75;
+  $("#c_volOut").textContent = $("#c_vol").value + "%";
+  $("#c_clipVolOut").textContent = $("#c_clipvol").value + "%";
+  toast(`Audio-Mix gesetzt: ${m.textContent.trim()}`);
+});
+
+$("#aiAutoMix").onclick = () => {
+  if (S.cut.voiceover) {
+    $("#c_vol").value = 15;
+    $("#c_clipvol").value = 20;
+    toast("KI Auto-Mix: Sprache erkannt ➔ Musik 15%, Clip 20%");
+  } else if (S.cut.music) {
+    $("#c_vol").value = 65;
+    $("#c_clipvol").value = 60;
+    toast("KI Auto-Mix: Musik-Fokus ➔ Musik 65%, Clip 60%");
+  } else {
+    $("#c_vol").value = 0;
+    $("#c_clipvol").value = 100;
+    toast("KI Auto-Mix: Original-Soundtrack ➔ Musik 0%, Clip 100%");
+  }
+  $("#c_volOut").textContent = $("#c_vol").value + "%";
+  $("#c_clipVolOut").textContent = $("#c_clipvol").value + "%";
+};
+
+$("#aiPolishAll").onclick = () => {
+  let count = 0;
+  for (const sc of S.shots.scenes) {
+    let p = sc.prompt.trim();
+    if (!p) continue;
+    if (!/dolly|tracking|zoom|shot|pan|close-up|wide/i.test(p)) p = "Cinematic slow tracking shot, " + p;
+    if (!/lighting|sunlight|illumination/i.test(p)) p += ", soft natural lighting";
+    if (!/room tone|ambient/i.test(p)) p += ", atmospheric room tone";
+    if (!/music:\s*none/i.test(p)) p += ". Music: none";
+    sc.prompt = p;
+    count++;
+  }
+  save(); renderAll();
+  toast(`✨ Alle ${count} Video-Prompts wurden kinematografisch veredelt!`);
+};
+
+$("#aiAutoFix").onclick = () => {
+  let fixed = 0;
+  for (const sc of S.shots.scenes) {
+    let p = sc.prompt;
+    if (p.includes('"') || p.includes('„') || p.includes('“')) {
+      p = p.replace(/["„“]/g, '');
+      fixed++;
+    }
+    if (!/music:\s*none/i.test(p)) {
+      p = (p.trim() + " Ambient noise: natural room tone. Music: none.").trim();
+      fixed++;
+    }
+    sc.prompt = p;
+  }
+  save(); renderAll();
+  toast(`🛡️ KI-Qualitätsprüfung abgeschlossen (${fixed} Korrekturen durchgeführt).`);
+};
+
+/* ---------- 1-klick video-assistent & ki-regisseur ---------- */
+function analyzeAIIntent(text) {
+  const t = text.toLowerCase();
+
+  // Format / Seitenverhältnis
+  let aspect = "9:16"; // Standard für moderne Social Media Videos
+  if (/(16:9|youtube|waagerecht|horizontal|querformat|breitwand|desktop|tv|fernseh|doku|dokumentation|keynote|webinar)/i.test(t)) {
+    aspect = "16:9";
+  } else if (/(9:16|tiktok|reel|shorts|hochformat|vertikal|story|stories|instagram|smartphone|handy)/i.test(t)) {
+    aspect = "9:16";
+  }
+
+  // Videolänge
+  let length = "60s";
+  if (/(10\s*min|zehn\s*min|600\s*s|vortrag|masterclass|keynote)/i.test(t)) {
+    length = "600s";
+  } else if (/(5\s*min|fünf\s*min|300\s*s|reportage|doku|ausführlich)/i.test(t)) {
+    length = "300s";
+  } else if (/(3\s*min|drei\s*min|180\s*s)/i.test(t)) {
+    length = "180s";
+  } else if (/(2\s*min|zwei\s*min|120\s*s|deep\s*dive|explainer|erklärfilm)/i.test(t)) {
+    length = "120s";
+  } else if (/(15\s*s|15\s*sek|hook|teaser|kurz)/i.test(t)) {
+    length = "15s";
+  } else if (/(30\s*s|30\s*sek|commercial|werbespot|ad|spot)/i.test(t)) {
+    length = "30s";
+  } else if (/(60\s*s|60\s*sek|1\s*min|eine\s*min|reel|tiktok)/i.test(t)) {
+    length = "60s";
+  }
+
+  // Stimme & Sprecher (Gemini)
+  let voice = "Aoede";
+  let voiceDesc = "✨ Klare Stimme (Gemini Aoede)";
+  if (/(mann|männlich|tiefe stimme|herr|seriös|b2b)/i.test(t) && !/(frau|weiblich)/i.test(t)) {
+    voice = "Charon";
+    voiceDesc = "👨‍💼 Business & informativ (Gemini Charon)";
+  } else if (/(junge|junger mann|teenager|jugendlich|dynamisch)/i.test(t)) {
+    voice = "Puck";
+    voiceDesc = "🧑 Jung & dynamisch (Gemini Puck)";
+  } else if (/(warm|empathisch|einfühlsam|beratung|ärztin|vertrauen)/i.test(t)) {
+    voice = "Sulafat";
+    voiceDesc = "Warm & empathisch (Gemini Sulafat)";
+  } else if (/(doku|erzähler|geschichte|reportage)/i.test(t)) {
+    voice = "Orus";
+    voiceDesc = "Kräftiger Erzähler (Gemini Orus)";
+  }
+
+// Genre / Thema — vollständig dynamisch
+  let genre = "general";
+  if (/(b2b|business|beratung|consulting|unternehmen|geschäftskunde|finanz|steuer|vertrieb)/i.test(t)) genre = "b2b";
+  else if (/(immobilie|villa|haus|wohnung|makler|grundstück|exposé)/i.test(t)) genre = "immo";
+  else if (/(zahn|arzt|gesundheit|versicherung|klinik|pflege|patient)/i.test(t)) genre = "health";
+  else if (/(koch|rezept|essen|food|küche|restaurant|backen)/i.test(t)) genre = "food";
+  else if (/(sport|fitness|workout|training|gym|laufen|athlet)/i.test(t)) genre = "fitness";
+  else if (/(reise|urlaub|travel|strand|hotel|abenteuer|natur|landschaft)/i.test(t)) genre = "travel";
+  else if (/(tech|software|app|ai|ki|coding|computer|gadget|zukunft)/i.test(t)) genre = "tech";
+  else if (/(handwerk|bau|werkstatt|holz|metall|renovierung)/i.test(t)) genre = "craft";
+  else if (/(kunst|musik|kreativ|design|malen|kino|film)/i.test(t)) genre = "art";
+
+  return { aspect, length, voice, voiceDesc, genre };
+}
+
+function updateAIPreview(intent) {
+  const badge = $("#aiIntentBadge");
+  const details = $("#aiIntentDetails");
+  if (!badge || !details) return;
+
+  const lengthLabels = {
+    "15s": "⚡ 15 Sek (2 Shots)",
+    "30s": "⚡ 30 Sek (4 Shots)",
+    "60s": "📱 60 Sek (7 Shots)",
+    "120s": "💎 2 Min (15 Shots)",
+    "180s": "👑 3 Min (23 Shots)",
+    "300s": "🎬 5 Min (38 Shots)",
+    "600s": "🎥 10 Min (75 Shots)"
+  };
+
+  details.innerHTML = `
+    <span class="tag" style="background:var(--tally);color:#000;font-weight:700">Format: ${intent.aspect}</span>
+    <span class="tag" style="background:#2a3644;color:var(--bone)">Dauer: ${lengthLabels[intent.length] || intent.length}</span>
+    <span class="tag" style="background:#2a3644;color:var(--bone)">Stimme: ${intent.voiceDesc}</span>
+    <span style="color:var(--dim);font-size:12px">✨ Automatisch von KI erkannt</span>
+  `;
+  badge.style.display = "flex";
+}
+
+function generateStory(topic, aspect, length, voice) {
+  const isVert = aspect === "9:16";
+  const numShots = length === "15s" ? 2 : length === "30s" ? 4 : length === "120s" ? 15 : length === "180s" ? 23 : length === "300s" ? 38 : length === "600s" ? 75 : 7;
+  const safeNote = isVert ? "center-framed vertical composition, headroom for social UI" : "cinematic 16:9 widescreen composition";
+
+  const shots = [];
+  let voiceover = "";
+
+  if (numShots === 2) {
+    shots.push(`Scene 1: Eye-level locked-off medium close-up, @Subject presenting ${topic} directly to camera, engaging expression, ${safeNote}, clean studio lighting. Natural room tone. Music: none`);
+    shots.push(`Scene 2: Slow smooth tracking shot, demonstrating the key benefit of ${topic}, confident gesture, ${safeNote}, warm ambient light. Room tone. Music: none`);
+    voiceover = `Willkommen! Bei ${topic} kommt es auf das Wesentliche an. Entdecke jetzt die smarte Lösung und starte direkt durch!`;
+  } else if (numShots === 4) {
+    shots.push(`Scene 1: Eye-level locked-off medium close-up, @Subject introducing the challenge around ${topic}, direct eye contact, ${safeNote}, clean modern lighting. Room tone. Music: none`);
+    shots.push(`Scene 2: Slow smooth dolly-in, close-up details related to ${topic}, high textural precision, focused studio illumination. Room tone. Music: none`);
+    shots.push(`Scene 3: Medium tracking shot, @Subject revealing the breakthrough solution, dynamic smooth camera motion, ${safeNote}. Room tone. Music: none`);
+    shots.push(`Scene 4: Eye-level steady medium shot, @Subject delivering confident call-to-action, friendly smile, ${safeNote}, shallow depth of field. Room tone. Music: none`);
+    voiceover = `Kennst du das Problem bei ${topic}? Oft verliert man den Überblick oder zahlt zu viel. Doch es geht auch anders: Mit einem klaren Konzept sparst du Zeit und Nerven. Lass dich jetzt unverbindlich beraten!`;
+  } else if (numShots === 15) {
+    for (let i = 1; i <= 15; i++) {
+      if (i === 1) shots.push(`Scene 1: Eye-level locked-off medium close-up, @Subject introducing the full deep-dive on ${topic} directly to camera, ${safeNote}, clean modern studio lighting. Room tone. Music: none`);
+      else if (i === 15) shots.push(`Scene 15: Eye-level steady medium shot, @Subject summarizing key takeaways for ${topic} with friendly confidence, ${safeNote}, atmospheric room tone. Room tone. Music: none`);
+      else if (i % 2 === 0) shots.push(`Scene ${i}: Slow smooth dolly-in, detailed analysis and practical workflow step ${Math.ceil(i/2)} for ${topic}, focused lighting, ${safeNote}. Room tone. Music: none`);
+      else shots.push(`Scene ${i}: Smooth steady tracking shot, @Subject demonstrating application in modern architectural space, balanced daylight diffusion, ${safeNote}. Room tone. Music: none`);
+    }
+    voiceover = `Herzlich willkommen zu diesem 2-Minuten Deep Dive über ${topic}. In diesem Video schauen wir uns Schritt für Schritt an, worauf es wirklich ankommt. Wir analysieren die häufigsten Fehler, betrachten die besten Lösungsansätze und zeigen dir, wie du das Maximum für dich herausholst. Lass uns direkt mit dem ersten Schritt starten – transparent, fundiert und praxisnah.`;
+  } else if (numShots === 23) {
+    for (let i = 1; i <= 23; i++) {
+      if (i === 1) shots.push(`Scene 1: Cinematic slow dolly-in, wide-to-medium shot, @Subject setting the masterclass agenda for ${topic}, ${safeNote}, soft volumetric sunlight. Room tone. Music: none`);
+      else if (i === 23) shots.push(`Scene 23: Eye-level locked-off medium shot, @Subject concluding the full overview on ${topic} with clear next steps, ${safeNote}. Room tone. Music: none`);
+      else shots.push(`Scene ${i}: Smooth steady camera motion, module ${i} of ${topic}, high aesthetic architectural clarity, natural ambient diffusion, ${safeNote}. Room tone. Music: none`);
+    }
+    voiceover = `Willkommen zur 3-Minuten Masterclass über ${topic}. Umfassend, verständlich und auf den Punkt. Wir beleuchten alle Facetten von Grund auf, damit du fundierte Entscheidungen treffen kannst. Von der Analyse über die Umsetzung bis hin zu praxiserprobten Ergebnissen. Nimm dir die nächsten drei Minuten Zeit, um alle wichtigen Details zu erfahren.`;
+  } else if (numShots === 38) {
+    for (let i = 1; i <= 38; i++) {
+      if (i === 1) shots.push(`Scene 1: Cinematic wide-to-medium slow dolly-in, @Subject introducing the 5-minute documentary about ${topic}, ${safeNote}. Room tone. Music: none`);
+      else if (i === 38) shots.push(`Scene 38: Eye-level steady medium shot, @Subject summarizing key insights and actionable next steps, ${safeNote}. Room tone. Music: none`);
+      else if (i % 2 === 0) shots.push(`Scene ${i}: Slow smooth dolly-in, technical deep-dive and detailed presentation, module ${Math.ceil(i/2)}, ${safeNote}. Room tone. Music: none`);
+      else shots.push(`Scene ${i}: Smooth steady tracking shot, demonstrative walkthrough in modern setting, ${safeNote}. Room tone. Music: none`);
+    }
+    voiceover = `Willkommen zu dieser 5-minütigen Dokumentation über ${topic}. In diesem Beitrag nehmen wir uns die Zeit, um alle Hintergründe, Methoden und Strategien ausführlich zu beleuchten. Du erfährst alles von den Grundlagen bis zu den feinen Details, die den entscheidenden Unterschied machen. Lehnen wir uns zurück und steigen direkt ein in die Materie.`;
+  } else if (numShots === 75) {
+    for (let i = 1; i <= 75; i++) {
+      if (i === 1) shots.push(`Scene 1: Cinematic wide master shot, slow dolly-in, @Subject opening the 10-minute keynote on ${topic}, ${safeNote}. Room tone. Music: none`);
+      else if (i === 75) shots.push(`Scene 75: Eye-level locked-off medium shot, @Subject concluding the full comprehensive presentation, ${safeNote}. Room tone. Music: none`);
+      else if (i % 2 === 0) shots.push(`Scene ${i}: Slow smooth camera movement, detailed demonstration and in-depth case study, chapter ${Math.ceil(i/2)}, ${safeNote}. Room tone. Music: none`);
+      else shots.push(`Scene ${i}: Smooth steady tracking shot, showing practical application and workflow dynamics in architectural space, ${safeNote}. Room tone. Music: none`);
+    }
+    voiceover = `Herzlich willkommen zu diesem 10-Minuten-Vortrag über ${topic}. Wir haben heute die Gelegenheit, dieses Thema in voller Tiefe und mit allen praxisrelevanten Beispielen zu erkunden. Wir gliedern diesen Vortrag in klare Kapitel: von der Ausgangslage über die Kernanalyse, reale Fallstudien bis hin zu strategischen Handlungsempfehlungen. Lassen Sie uns gemeinsam starten.`;
+  } else {
+    shots.push(`Scene 1: Eye-level locked-off medium close-up, @Subject delivering opening hook about ${topic} straight to camera, ${safeNote}, clean modern lighting. Room tone. Music: none`);
+    shots.push(`Scene 2: Slow smooth tracking shot, illustrating the common friction or question, authentic environment, ${safeNote}. Room tone. Music: none`);
+    shots.push(`Scene 3: Close-up steady shot, hands or process demonstrating key aspects of ${topic}, crisp textures, balanced fill light. Room tone. Music: none`);
+    shots.push(`Scene 4: Wide cinematic dolly-in, @Subject in open modern space, inspiring natural lighting, ${safeNote}. Room tone. Music: none`);
+    shots.push(`Scene 5: Medium tracking shot, smooth camera movement showcasing the positive outcome and transformation, ${safeNote}. Room tone. Music: none`);
+    shots.push(`Scene 6: Close-up macro detail shot, precision and satisfaction, high contrast clean studio lighting. Room tone. Music: none`);
+    shots.push(`Scene 7: Eye-level locked-off medium shot, @Subject delivering final call-to-action with trusted smile, ${safeNote}, atmospheric room tone. Room tone. Music: none`);
+    voiceover = `Willkommen! Wenn es um ${topic} geht, stehen viele vor der gleichen Herausforderung. Doch mit der richtigen Lösung wird alles überraschend einfach und transparent. Überzeuge dich selbst und starte jetzt!`;
+  }
+
+  return { shots, voiceover };
+}
+
+$("#wizTopic").addEventListener("input", (e) => {
+  const txt = e.target.value.trim();
+  if (txt.length > 5) {
+    const intent = analyzeAIIntent(txt);
+    updateAIPreview(intent);
+    $("#wizAspect").value = intent.aspect;
+    $("#wizLength").value = intent.length;
+  } else {
+    $("#aiIntentBadge").style.display = "none";
+  }
+});
+
+$("#aiToggleDetails").addEventListener("click", () => {
+  const row = $("#aiManualRow");
+  if (row) {
+    row.style.display = row.style.display === "none" ? "flex" : "none";
+  }
+});
+
+function planStoryboard() {
+  const rawInput = $("#wizTopic").value.trim();
+  if (!rawInput) return toast("Bitte beschreibe zuerst dein Video oder deine Idee.", true);
+
+  // KI analysiert die Eingabe
+  const intent = analyzeAIIntent(rawInput);
+
+  // Wenn der Nutzer manuell im Dropdown überschrieben hat, bevorzugen wir das
+  const aspect = $("#wizAspect").value || intent.aspect;
+  const length = $("#wizLength").value || intent.length;
+
+  let chosenVoice = intent.voice;
+  const vt = $("#wizVoiceType").value;
+  if (vt && vt !== "auto") chosenVoice = vt;
+
+  // Bereinige den Projektnamen aus dem Thema
+  const projName = rawInput.replace(/^(erstelle|mach|mache|produziere|generiere|ein|eine|einen)\s+/i, "")
+    .replace(/[^\w\säöüÄÖÜß-]/g, "")
+    .trim()
+    .replace(/\s+/g, "_")
+    .slice(0, 24) || "MeinFilm";
+
+  const replacingShots = S.shots.scenes.some((scene) => scene.prompt.trim());
+  const replacingCut = S.cut.project !== projName && (S.cut.clips?.length || S.cut.voiceover || S.cut.music);
+  if (replacingShots || replacingCut) {
+    const changes = [
+      replacingShots && "das aktuelle Storyboard ersetzen",
+      replacingCut && "die Auswahl der Schnittmedien für das neue Projekt leeren",
+    ].filter(Boolean).join(" und ");
+    if (!confirm(`Neuen Entwurf anlegen und ${changes}? Gespeicherte Medien bleiben verfügbar.`)) return;
+  }
+  if (S.shots.project !== projName) S.shots.anchor = null;
+  if (S.cut.project !== projName) {
+    S.cut.clips = [];
+    S.cut.voiceover = null;
+    S.cut.music = null;
+  }
+  S.shots.project = projName;
+  S.frames.project = projName;
+  S.narrate.project = projName;
+  S.cut.project = projName;
+
+  S.shots.aspect = aspect;
+  S.frames.aspect = aspect;
+
+  const plan = generateStory(rawInput, aspect, length, chosenVoice);
+  S.shots.scenes = plan.shots.map((prompt, index) => ({ ...blank(), prompt, chain: index > 0 }));
+  for (const id of ["f_project", "s_project", "n_project", "c_project", "e_project", "l_project"]) $("#" + id).value = projName;
+  S.narrate.text = plan.voiceover;
+
+  save();
+  renderAll();
+  showTab("shots");
+  toast(`${plan.shots.length} Szenen geplant. Prüfe die Vorschau und starte dann die Generierung.`);
+  if (LIVE) loadGallery(projName);
+  $("#storyboardStrip").scrollIntoView({ block: "center", behavior: "smooth" });
+}
+
+$("#wizAutopilotAll").onclick = planStoryboard;
+$("#wizTopic").addEventListener("keydown", (event) => {
+  if (event.key === "Enter" && !event.isComposing) planStoryboard();
+});
+
+let studioMode = localStorage.getItem("flow-studio-mode") || "simple";
+function setStudioMode(mode) {
+  studioMode = mode;
+  localStorage.setItem("flow-studio-mode", mode);
+  const isSimple = mode === "simple";
+  $("#modeSimple").style.background = isSimple ? "var(--tally)" : "transparent";
+  $("#modeSimple").style.color = isSimple ? "#000" : "var(--bone)";
+  $("#modeExpert").style.background = !isSimple ? "var(--tally)" : "transparent";
+  $("#modeExpert").style.color = !isSimple ? "#000" : "var(--bone)";
+
+  $("#modeSimple").setAttribute("aria-pressed", String(isSimple));
+  $("#modeExpert").setAttribute("aria-pressed", String(!isSimple));
+  $$("#tabs [data-expert]").forEach(b => b.style.display = isSimple ? "none" : "");
+  if (isSimple && (S.tab === "cast" || S.tab === "frames" || S.tab === "restyle")) {
+    showTab("shots");
+  }
+}
+$("#modeSimple").onclick = () => setStudioMode("simple");
+$("#modeExpert").onclick = () => setStudioMode("expert");
+
+// Web Speech Voice Input
+let speechRec = null;
+$("#wizVoiceInput").onclick = () => {
+  const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SpeechRecognition) {
+    return toast("Spracherkennung wird in diesem Browser nicht unterstützt. Bitte einen Chromium-Browser (z. B. Chrome) nutzen oder tippen.", true);
+  }
+  if (speechRec) {
+    speechRec.stop();
+    speechRec = null;
+    $("#wizVoiceInput").textContent = "🎙️ Sprechen";
+    return;
+  }
+  try {
+    speechRec = new SpeechRecognition();
+    speechRec.lang = "de-DE";
+    speechRec.continuous = false;
+    speechRec.interimResults = false;
+    $("#wizVoiceInput").textContent = "🔴 Höre zu…";
+    toast("Sprich jetzt deine Video-Idee auf Deutsch...");
+
+    speechRec.onresult = (e) => {
+      const transcript = e.results[0][0].transcript;
+      $("#wizTopic").value = transcript;
+      $("#wizTopic").dispatchEvent(new Event("input"));
+      toast(`Erkannt: "${transcript}"`);
+    };
+    speechRec.onerror = (e) => {
+      toast("Spracherkennungs-Fehler: " + e.error, true);
+      $("#wizVoiceInput").textContent = "🎙️ Sprechen";
+      speechRec = null;
+    };
+    speechRec.onend = () => {
+      $("#wizVoiceInput").textContent = "🎙️ Sprechen";
+      speechRec = null;
+    };
+    speechRec.start();
+  } catch (err) {
+    toast(err.message, true);
+    $("#wizVoiceInput").textContent = "🎙️ Sprechen";
+  }
+};
+
+$("#wizDemo").onclick = () => {
+  $("#wizTopic").value = "Ein 30s Reel über B2B Digitalisierung & Kundengewinnung mit einer sympathischen Stimme";
+  planStoryboard();
+};
+
 $("#c_hold").onchange = (e) => { S.cut.hold = e.target.checked; save(); };
 $("#c_go").onclick = async () => {
   if (!guard()) return;
+  const clipVolume = Number($("#c_clipvol").value) / 100;
+  if (clipVolume > 0 && !confirm("Enthält der Clip-Originalton keine synthetische Sprache?")) return;
   const b = $("#c_go"); b.disabled = true; b.textContent = "Cutting…";
   try {
-    const out = await api("assemble", { project: $("#c_project").value.trim() || "MyFilm", clips: S.cut.clips?.length ? S.cut.clips.map((c) => c.path) : undefined, music: S.cut.music?.path, voiceover: S.cut.voiceover?.path, music_volume: +$("#c_vol").value / 100, clip_volume: +$("#c_clipvol").value / 100, hold_last_frame: $("#c_hold").checked, output_name: "final" });
+    const out = await api("assemble", { project: $("#c_project").value.trim() || "MyFilm", clips: S.cut.clips?.length ? S.cut.clips.map((c) => c.path) : undefined, music: S.cut.music?.path, voiceover: S.cut.voiceover?.path, human_voice_confirmed: S.cut.voiceover?.humanConfirmed, music_volume: +$("#c_vol").value / 100, clip_volume: clipVolume, clip_audio_confirmed: clipVolume > 0, hold_last_frame: $("#c_hold").checked, output_name: "resolve-master", resolve_export: true });
     $("#c_out").innerHTML = `<video controls playsinline src="${media(out.output)}&t=${Date.now()}" style="width:100%;border-radius:12px;background:#000"></video>
       <p class="empty" style="margin-top:8px">${out.clips.length} clip(s) · ${out.duration.toFixed(1)}s${out.held_last_frame ? ` · last frame held ${out.held_last_frame}s for the narration` : ""}<br>${esc(out.output)}</p>
-      <div class="rowbtns"><button type="button" class="btn small" data-capthis="${esc(out.output)}">Add captions to this film</button></div>`;
+      <div class="rowbtns"><button type="button" class="btn small" data-capthis="${esc(out.output)}">Untertitel erstellen</button><a class="btn small ghost" download href="${media(out.output)}">MP4 für Resolve speichern</a></div><p class="empty">Finalen Mix in Fairlight messen. Ziel: −14 LUFS.</p>`;
     loadGallery();
   } catch (err) { $("#c_out").innerHTML = `<p class="empty" style="color:var(--bad)">${esc(err.message)}</p>`; toast(err.message, true); }
-  b.disabled = false; b.textContent = "Assemble film";
+  b.disabled = false; b.textContent = "Für DaVinci Resolve rendern";
 };
 
 /* ---------- captions ---------- */
@@ -922,7 +1515,7 @@ async function capListen() {
   const c = S.captions;
   if (!c.video || !guard() || !(await capReady())) return;
   // The first time in a language, its speech model downloads before anything can be heard.
-  showPreview(null, capFetchNote() || "Listening to the video…");
+  showPreview(null, capSetup?.engine === "mlx" ? "MLX Whisper transkribiert lokal …" : capFetchNote() || "Audiospur wird transkribiert …");
   $("#cap_textNote").textContent = "";
   try {
     const out = await api("transcribe", { video: c.video.path, language: capLang(), words: false });
@@ -977,7 +1570,7 @@ $("#cap_go").onclick = async () => {
   try {
     const out = await api("captions", capOpts());
     $("#cap_out").innerHTML = `<video controls playsinline src="${media(out.output)}&t=${Date.now()}" style="width:100%;max-height:72vh;border-radius:12px;background:#000"></video>
-      <p class="empty" style="margin-top:8px">${out.captions} captions · ${out.words} words · ${out.duration.toFixed(1)}s<br>${esc(out.output)}<br>Subtitle file (for YouTube): ${esc(out.srt)}</p>`;
+      <p class="empty" style="margin-top:8px">${out.captions} captions · ${out.words} words · ${out.duration.toFixed(1)}s<br>${esc(out.output)}<br>Untertiteldatei: ${esc(out.srt)}</p><a class="btn small ghost" download href="${media(out.srt)}">SRT für Resolve speichern</a>`;
     loadGallery();
   } catch (err) { $("#cap_out").innerHTML = `<p class="empty" style="color:var(--bad)">${esc(err.message)}</p>`; toast(err.message, true); }
   b.disabled = false; b.textContent = "Add captions";
@@ -1014,30 +1607,39 @@ $("#l_trash").onclick = async () => {
 };
 
 /* ---------- roll ---------- */
-const sceneCost = (sc) => {
-  const m = VIDEO_COST[S.shots.model];
-  const per = typeof m === "number" ? m : m[S.shots.resolution][S.shots.duration];
-  return per * S.shots.variants;
-};
+const needsAnchor = (scenes) => scenes.slice(1).some((scene) => scene.chain) && !scenes[0].first && !S.shots.anchor;
+const shotCost = () => pricePerTake(S.shots) * S.shots.variants;
 function estimate() {
   const tab = S.tab;
   const btn = $("#roll");
-  btn.textContent = tab === "shots" ? "Roll" : tab === "frames" ? "Render" : "Roll";
+  btn.textContent = "Standbilder erstellen";
+  btn.hidden = !["shots", "frames"].includes(tab);
+  const bar = btn.closest(".rollbar");
+  bar.classList.remove("over-deckel");
   if (tab === "frames") {
     const ready = S.frames.scenes.filter((s) => s.prompt.trim()).length;
-    $("#estNum").textContent = "0 credits";
-    $("#estSub").textContent = `${ready} frame(s) ready · images are free`;
-    btn.disabled = busy || !ready;
+    $("#estNum").textContent = "0 Credits";
+    $("#estSub").textContent = `${ready} Standbilder bereit`;
+    btn.disabled = busy || !flowReady || !ready;
   } else if (tab === "shots") {
     const ready = S.shots.scenes.filter((s) => s.prompt.trim());
-    const total = ready.reduce((n, s) => n + sceneCost(s), 0);
-    $("#estNum").textContent = `≈ ${total} credits`;
-    $("#estSub").textContent = `${ready.length} shot(s) ready`;
-    btn.disabled = busy || !ready.length;
+    const total = ready.length * shotCost();
+    const deckel = getDeckel(S.shots);
+    const overDeckel = total > deckel;
+    bar.classList.toggle("over-deckel", overDeckel);
+    const clipDur = S.shots.model.startsWith("Omni") ? (S.shots.duration || 8) : 8;
+    const totalSecs = ready.length * clipDur;
+    btn.textContent = ready.length ? `${ready.length} Clips generieren · ca. ${total} Credits` : "Clips generieren";
+    $("#estNum").textContent = `Ca. ${total} Credits · ${overDeckel ? "über Deckel" : "Deckel"} ${deckel} Credits`;
+    $("#estSub").textContent = `${S.shots.project || "Ohne Projektnamen"} · ${S.shots.model} · ${ready.length} Szenen × ${pricePerTake(S.shots)} Cr × ${S.shots.variants} Varianten · ca. ${totalSecs} s`;
+    const missingAnchor = needsAnchor(ready);
+    if (missingAnchor) $("#estSub").textContent += " · Startbild für die erste Szene wählen";
+    if (ready.length && S.shots.max < shotCost()) $("#estSub").textContent += ` · Limit erhöhen: ${shotCost()} Credits pro Szene geschätzt`;
+    btn.disabled = busy || !flowReady || !ready.length || missingAnchor || overDeckel || S.shots.max < shotCost();
   } else {
-    const narrateCost = "Free";
-    $("#estNum").textContent = { cast: "Free", narrate: narrateCost, restyle: "≈ 20 credits", cut: "Free", library: "Free" }[tab] ?? "";
-    $("#estSub").textContent = { cast: "characters cost nothing", narrate: S.narrate.engine === "mac" ? `spoken on ${PLACE.computer}` : "Google AI Studio, free", restyle: "use Restyle clip", cut: "use Assemble film", library: "downloads cost nothing" }[tab] ?? "";
+    const narrateCost = "Sprecheraufnahme";
+    $("#estNum").textContent = { cast: "Kostenlos (0 €)", narrate: narrateCost, restyle: "≈ 20 Credits", cut: "Kostenlos (0 €)", library: "Kostenlos (0 €)" }[tab] ?? "";
+    $("#estSub").textContent = { cast: "Charaktere kosten keine Credits", narrate: "Echte Sprecheraufnahme", restyle: "Button 'Clip anpassen' nutzen", cut: "Button 'Für DaVinci Resolve rendern' nutzen", library: "Downloads kosten keine Credits" }[tab] ?? "";
     btn.disabled = true;
   }
 }
@@ -1047,6 +1649,7 @@ $("#roll").onclick = async () => {
   const cfg = S[group], video = group === "shots";
   const list = cfg.scenes.filter((x) => x.prompt.trim());
   if (!list.length) return;
+  if (!flowReady || busy || (video && (cfg.max < shotCost() || list.length * shotCost() > getDeckel(cfg) || needsAnchor(list)))) return;
   const ref = (v) => (v ? (v.asset ? `asset:${v.asset}` : v.path) : undefined);
   if (!video && cfg.engine === "agent") {
     try { await api("agent", { project: cfg.project, scenes: list.map((s) => s.prompt.trim()), aspect_ratio: cfg.aspect }); toast("Handed to Flow's agent."); poll(); } catch (err) { toast(err.message, true); }
@@ -1060,43 +1663,46 @@ $("#roll").onclick = async () => {
     technique: sc.technique || undefined,
     reference_images: sc.refs.length ? sc.refs.map(ref) : undefined,
     ...(video
-      ? { model: cfg.model, max_credits: cfg.max, download_quality: cfg.quality, ...(cfg.model.startsWith("Omni") ? { duration: cfg.duration, resolution: cfg.resolution } : {}), chain_previous: (i > 0 && sc.chain) || undefined, first_frame: sc.chain ? undefined : ref(sc.first), last_frame: ref(sc.last) }
+      ? { model: cfg.model, max_credits: Math.min(cfg.max, shotCost()), download_quality: cfg.quality, ...(cfg.model.startsWith("Omni") ? { duration: cfg.duration, resolution: cfg.resolution } : {}), chain_previous: (i > 0 && sc.chain) || undefined, first_frame: i > 0 && sc.chain ? undefined : ref(sc.first ?? (i === 0 ? cfg.anchor : undefined)), last_frame: ref(sc.last) }
       : { max_credits: 0, reference_previous: (i > 0 && sc.match) || undefined }),
   }));
-  const cost = video ? list.reduce((n, s) => n + sceneCost(s), 0) : 0;
-  if (cost > 0 && !confirm(`Queue ${scenes.length} shot(s) for about ${cost} credits?`)) return;
-  try { await api("generate", { project: cfg.project, scenes }); toast(video ? "Rolling." : "Rendering frames."); poll(); } catch (err) { toast(err.message, true); }
+  const cost = video ? list.length * shotCost() : 0;
+  const limit = video ? scenes.reduce((total, scene) => total + scene.max_credits, 0) : 0;
+  if (cost > 0 && !confirm(`${scenes.length} Szenen mit ${cfg.model} starten?${cfg.model.startsWith("Omni") ? " Omni nur mit ausdrücklicher Freigabe." : ""} Schätzung: ${cost} Credits. Freigabegrenze pro Szene: ${scenes[0].max_credits} Credits, insgesamt höchstens ${limit}. Szenen mit einem höheren Flow-Preis werden übersprungen.`)) return;
+  busy = true;
+  estimate();
+  const project = cfg.project;
+  try {
+    const result = await api("generate", { project, scenes });
+    if (video) {
+      S.videoRun = { project, ids: result.jobs.map((job) => job.id) };
+      save();
+      renderLatestRun(result.jobs);
+    }
+    toast(video ? "Clips in die Warteschlange gelegt." : "Standbilder in die Warteschlange gelegt.");
+    poll();
+  } catch (err) { toast(err.message, true); } finally { busy = false; estimate(); }
 };
 
 /* ---------- monitor + gallery ---------- */
-const slateFolder = () => (S[S.tab]?.project ?? S.frames.project).trim().replace(/[^\w.-]+/g, "_");
+const slateFolder = (project = S[S.tab]?.project ?? S.frames.project) => project.trim().replace(/[^\w.-]+/g, "_");
 async function loadGallery(prefer) {
   try { GAL = (await api("outputs")).projects; } catch { return; }
   const sel = $("#galProject"), want = prefer || sel.value || slateFolder();
   sel.innerHTML = GAL.map((p) => `<option value="${esc(p.name)}">${esc(p.name)} · ${p.files.length}</option>`).join("") || `<option value="">Nothing saved yet</option>`;
   if (GAL.some((p) => p.name === want)) sel.value = want;
-  renderGallery(); renderTakes();
+  renderGallery();
 }
 // Which saved files each tab's gallery shows. Shots uses stills as first and last frames as well as clips.
 const GALLERY_KINDS = { cast: ["image"], frames: ["image"], shots: ["video", "image"], restyle: ["video"], cut: ["video"], captions: ["video"] };
 // How to name this computer and its bin. Starts with the Mac wording and is replaced by what the server reports, so a
 // PC says "this PC" and "the Recycle Bin".
-let PLACE = { computer: "this Mac", bin: "the Mac's Trash", binShort: "Mac Trash", local_engine: "macOS voice", platform: "darwin" };
+let PLACE = { computer: "diesem Mac", bin: "the Mac's Trash", binShort: "Mac Trash", local_engine: "macOS voice", platform: "darwin" };
 function applyPlace(p) {
   if (!p) return;
   PLACE = { ...PLACE, ...p, binShort: p.platform === "win32" ? "Recycle Bin" : p.platform === "darwin" ? "Mac Trash" : "Trash" };
   $$("[data-place]").forEach((el) => { const v = PLACE[el.dataset.place]; if (v) el.textContent = v; });
 }
-function renderTakes() {
-  const takes = GAL.flatMap((p) => p.files.filter((f) => f.kind === "audio").map((f) => ({ ...f, project: p.name }))).sort((a, b) => b.mtime - a.mtime);
-  $("#n_takes").innerHTML = takes.length
-    ? takes.map((t) => `<div class="take"><div style="min-width:0"><b>${esc(t.name)}</b><small>${esc(t.project)}</small></div><button type="button" class="btn small ghost" data-taketrash="${esc(t.path)}" style="border-color:var(--bad);color:var(--bad)">Move to ${PLACE.binShort}</button><audio controls preload="none" src="${media(t.path)}"></audio></div>`).join("")
-    : `<p class="empty">No narrations saved yet.</p>`;
-}
-$("#n_takes").addEventListener("click", async (e) => {
-  const b = e.target.closest("[data-taketrash]"); if (!b) return;
-  if (await discardLocal(b.dataset.taketrash, `"${b.dataset.taketrash.split(/[\\/]/).pop()}"`)) loadGallery();
-});
 function renderGallery() {
   const p = GAL.find((x) => x.name === $("#galProject").value);
   $("#galInfo").textContent = p ? p.dir : `Finished work is saved on ${PLACE.computer} and listed here.`;
@@ -1127,70 +1733,172 @@ $("#galTrashDir").onclick = async () => {
 };
 $("#jobs").addEventListener("click", async (e) => {
   const r = e.target.closest("[data-retry]"), c = e.target.closest("[data-cancel]");
+  if (r && !confirm("Auftrag erneut starten? Bei Videoaufträgen können erneut Flow-Credits anfallen.")) return;
   try { if (r) await api("retry", { job_ids: [r.dataset.retry] }); if (c) await api("cancel", { job_id: c.dataset.cancel }); if (r || c) poll(); }
   catch (err) { toast(err.message, true); }
 });
+let latestRunClips = [];
+function renderLatestRun(jobs) {
+  const run = S.videoRun;
+  const byId = new Map(jobs.map((job) => [job.id, job]));
+  const selected = (run?.ids ?? []).map((id) => byId.get(id));
+  const visible = selected.length > 0 && selected.every(Boolean);
+  $("#latestRun").hidden = !visible;
+  latestRunClips = [];
+  $("#useLatestRun").hidden = true;
+  if (!visible) return;
+  const files = selected.map((job) => job.status === "done" ? job.files.find((path) => /\.(mp4|webm|mov)$/i.test(path)) : undefined);
+  latestRunClips = files.every(Boolean) ? files : [];
+  const count = files.filter(Boolean).length;
+  const unfinished = selected.some((job) => job.status === "queued" || job.status === "running");
+  const status = $("#latestRunStatus");
+  const message = `${run.project} · ${count} von ${files.length} Clips fertig` +
+    (!unfinished && !latestRunClips.length ? " · Prüfe die fehlgeschlagenen Aufträge." : "");
+  if (status.textContent !== message) status.textContent = message;
+  $("#prepareVoice").hidden = S.narrate.project !== run.project;
+  $("#useLatestRun").hidden = !latestRunClips.length;
+}
+$("#prepareVoice").onclick = () => showTab("narrate");
+$("#useLatestRun").onclick = () => {
+  if (!latestRunClips.length || !S.videoRun) return;
+  const { project } = S.videoRun;
+  const changingProject = S.cut.project !== project;
+  const hasCutMedia = S.cut.clips?.length || (changingProject && (S.cut.voiceover || S.cut.music));
+  if (hasCutMedia && !confirm("Die Auswahl im Schnitt durch die Clips dieses Laufs ersetzen? Gespeicherte Dateien bleiben verfügbar.")) return;
+  if (changingProject) {
+    S.cut.music = null;
+    S.cut.voiceover = null;
+  }
+  S.cut.project = project;
+  $("#c_project").value = project;
+  S.cut.clips = latestRunClips.map((path) => ({ path, name: path.split(/[\\/]/).pop() }));
+  save();
+  renderAll();
+  showTab("cut");
+};
+function connectionHint(action) {
+  $("#hint").innerHTML = `<div class="hint">${action} <button type="button" class="btn small ghost" id="statusRetry">Erneut prüfen</button></div>`;
+}
 function renderStatus(st) {
+  renderLatestRun(st.jobs);
   const f = st.flow, active = st.jobs.some((j) => j.status === "running" || j.status === "queued");
-  busy = false;
-  const cls = !f.signedIn || !f.inProject ? "down" : active ? "rolling" : "ready";
-  const text = !f.signedIn ? "Not signed in" : !f.inProject ? "No project open" : active ? "Working" : "Ready";
-  if (f.credits_remaining !== undefined) renderStatus.credits = f.credits_remaining;
-  if (f.plan) renderStatus.plan = f.plan;
-  $("#status").innerHTML = `<span class="pill"><i class="tally ${cls}"></i>${text}</span>${renderStatus.plan ? `<span class="pill">${esc(renderStatus.plan)}</span>` : ""}${renderStatus.credits !== undefined ? `<span class="pill">${renderStatus.credits.toLocaleString()} credits</span>` : ""}`;
-  $("#hint").innerHTML = f.hint ? `<div class="hint">${esc(f.hint)}</div>` : "";
+  flowReady = f.signedIn && f.inProject;
+  const text = !f.signedIn ? "Flow: Nicht angemeldet" : !f.inProject ? "Flow: Kein Projekt geöffnet" : active ? "Flow: Generierung läuft" : "Flow: Projekt bereit";
+  $("#status").innerHTML = `<span class="pill">Studio online</span><span class="pill"><i class="tally ${!flowReady ? "down" : active ? "rolling" : "ready"}"></i>${text}</span>`;
+  if (flowReady) $("#hint").textContent = "";
+  else connectionHint(f.signedIn ? "Öffne ein Projekt im Flow-Chrome-Fenster." : "Melde dich im Flow-Chrome-Fenster bei Google an.");
   $("#pacing").innerHTML = st.pacing ? `<div class="pacing">⏱ ${esc(st.pacing)}</div>` : "";
   const jobs = [...st.jobs].reverse();
   const sig = JSON.stringify(jobs.map((j) => [j.id, j.status, j.progress, j.files.length, j.credits, j.attempts, j.failed_scenes?.length ?? 0]));
+  const filesSig = JSON.stringify(jobs.flatMap((job) => job.files));
+  if (filesSig !== renderStatus.filesSig) {
+    if (renderStatus.filesSig && LIVE) loadGallery(S.videoRun ? slateFolder(S.videoRun.project) : undefined);
+    renderStatus.filesSig = filesSig;
+  }
   if (sig !== renderStatus.sig) {
-    if (renderStatus.sig && LIVE) loadGallery(slateFolder());
     renderStatus.sig = sig;
     $("#jobs").innerHTML = jobs.map((j) => `<div class="job"><div class="top"><span class="name">${esc((j.project || "").split(/[\\/]/).pop())} · ${esc(j.scene)}</span>
       <span class="badge ${j.status}">${j.status}${j.progress ? " " + esc(j.progress) : ""}</span>${j.credits !== undefined ? `<span class="badge">${j.credits} cr</span>` : ""}${j.attempts > 1 ? `<span class="badge">try ${j.attempts}</span>` : ""}
-      ${j.status === "queued" ? `<button class="btn small ghost" data-cancel="${j.id}">Cancel</button>` : ""}${/failed|cancelled/.test(j.status) ? `<button class="btn small" data-retry="${j.id}">Retry</button>` : ""}${j.status === "done" && j.failed_scenes?.length ? `<button class="btn small" data-retry="${j.id}">Retry ${j.failed_scenes.length} failed image${j.failed_scenes.length > 1 ? "s" : ""}</button>` : ""}</div>
+      ${j.status === "queued" ? `<button class="btn small ghost" data-cancel="${j.id}">Cancel</button>` : ""}${!j.automation && /failed|cancelled/.test(j.status) ? `<button class="btn small" data-retry="${j.id}">Retry</button>` : ""}${j.status === "done" && j.failed_scenes?.length ? `<button class="btn small" data-retry="${j.id}">Retry ${j.failed_scenes.length} failed image${j.failed_scenes.length > 1 ? "s" : ""}</button>` : ""}</div>
       ${j.status === "running" ? `<div class="meter"><i style="width:${parseInt(j.progress) || 4}%"></i></div>` : ""}
       <p>${esc(j.prompt)}</p>${j.note ? `<p style="color:var(--warn)">${esc(j.note)}</p>` : ""}${j.error ? `<p class="err">${esc(j.error)}</p>` : ""}
-      ${j.files.map((p) => (/\.(mp4|webm|mov)$/i.test(p) ? `<video controls playsinline preload="metadata" src="${media(p)}"></video>` : /\.(m4a|mp3|wav)$/i.test(p) ? `<audio controls src="${media(p)}"></audio>` : `<img class="out" src="${media(p)}">`)).join("")}</div>`).join("") || `<p class="empty">Nothing queued yet.</p>`;
+      ${j.files.map((p) => (/\.(mp4|webm|mov)$/i.test(p) ? `<video controls playsinline preload="metadata" src="${media(p)}"></video>` : /\.(m4a|mp3|wav)$/i.test(p) ? `<audio controls src="${media(p)}"></audio>` : `<img class="out" src="${media(p)}">`)).join("")}</div>`).join("") || `<p class="empty">Noch keine Aufträge.</p>`;
   }
   estimate();
   return active;
 }
 let timer, wasActive = false;
+document.addEventListener("click", (event) => {
+  if (event.target.closest("#statusRetry")) {
+    if (LIVE) poll();
+    else location.reload();
+  }
+});
+let pollSequence = 0;
 async function poll(detailed = false) {
   clearTimeout(timer);
+  const sequence = ++pollSequence;
   try {
-    const active = renderStatus(await api("status", { detailed }));
-    if (wasActive && !active) { wasActive = false; loadGallery(slateFolder()); return poll(true); }
+    const status = await api("status", { detailed });
+    if (sequence !== pollSequence) return;
+    const active = renderStatus(status);
+    if (wasActive && !active) { wasActive = false; return poll(true); }
     wasActive = active; timer = setTimeout(poll, active ? 3000 : 20000);
-  } catch { $("#status").innerHTML = `<span class="pill"><i class="tally down"></i>Server offline</span>`; timer = setTimeout(poll, 5000); }
+  } catch (error) {
+    if (sequence !== pollSequence) return;
+    flowReady = false;
+    estimate();
+    const online = await fetch("/api/health", { signal: AbortSignal.timeout(3000) })
+      .then((response) => response.ok && response.json())
+      .then((health) => health?.name === "flow-mcp", () => false);
+    if (sequence !== pollSequence) return;
+    const chromeDown = /Chrome started but CDP port|Google Chrome not found|ECONNREFUSED.*(?:127\.0\.0\.1|localhost):\d+/i.test(error.message);
+    $("#status").textContent = !online ? "Studio offline" : chromeDown
+      ? "Studio online · Flow-Chrome nicht gestartet" : "Studio online · Flow nicht erreichbar";
+    connectionHint(online ? "Öffne das Flow-Chrome-Fenster mit <code>flow login</code>."
+      : "Starte Flow Studio über <b>Flow Studio.command</b>.");
+
+    estimate();
+    timer = setTimeout(poll, 5000);
+  }
 }
 
 /* ---------- boot ---------- */
 function renderAll() {
   for (const [id, val] of [["f_project", S.frames.project], ["s_project", S.shots.project], ["n_project", S.narrate.project], ["c_project", S.cut.project], ["e_project", S.cut.project], ["l_project", S.cut.project]]) if ($("#" + id) && !$("#" + id).value) $("#" + id).value = val;
-  $("#s_model").innerHTML = Object.keys(VIDEO_COST).map((m) => `<option ${m === S.shots.model ? "selected" : ""}>${m}</option>`).join("");
+  if ($("#s_max")) $("#s_max").value = S.shots.max ?? 15;
+  $("#s_deckel").value = getDeckel(S.shots);
+  $("#s_model").innerHTML = Object.keys(VIDEO_COST).map((m) => `<option value="${m}" ${m === S.shots.model ? "selected" : ""}>${m}${m.startsWith("Omni") ? " · nur mit Freigabe" : m === DEFAULTS.shots.model ? " · empfohlen" : ""}</option>`).join("");
   renderSegs(); renderScenes(); renderCast(); renderNarrate();
-  const mus = $('[data-slot="music"]'), vo = $('[data-slot="voiceover"]');
+  const mus = $('[data-slot="music"]'), vo = $('[data-panel="cut"] [data-slot="voiceover"]');
   if (mus) mus.outerHTML = slotHtml("music", 0, S.cut.music, "Music track");
   if (vo) vo.outerHTML = slotHtml("voiceover", 0, S.cut.voiceover, "Narration");
   $("#c_hold").checked = S.cut.hold;
   renderClips(); renderCaptions();
-  if ($("#n_style")) $("#n_style").value = S.narrate.style ?? "";
   estimate(); save();
 }
-$("#s_model").addEventListener("change", (e) => { S.shots.model = e.target.value; save(); renderAll(); });
+$("#s_model").addEventListener("change", (e) => {
+  S.shots.model = e.target.value;
+  $("#s_model_note").hidden = true;
+  localStorage.setItem("flow-studio-model-pinned", "1");
+  if (S.shots.model.includes("Quality")) S.shots.max = Math.max(S.shots.max || 0, 100);
+  else if (S.shots.model.includes("Fast")) S.shots.max = Math.max(S.shots.max || 0, 25);
+  else if (S.shots.model.includes("Lite")) S.shots.max = 15;
+  if ($("#s_max")) $("#s_max").value = S.shots.max;
+  save(); renderAll();
+});
+if ($("#s_max")) $("#s_max").addEventListener("input", (e) => { S.shots.max = Math.max(0, Math.floor(+e.target.value || 0)); save(); estimate(); });
+$("#s_deckel").addEventListener("change", (event) => {
+  const field = event.target;
+  const value = field.valueAsNumber;
+  if (!Number.isSafeInteger(value) || value < 0) {
+    field.value = getDeckel(S.shots);
+    return;
+  }
+  try {
+    const limits = JSON.parse(localStorage.getItem(DECKEL_KEY) || "{}") || {};
+    limits[deckelKey(S.shots)] = value;
+    localStorage.setItem(DECKEL_KEY, JSON.stringify(limits));
+  } catch {
+    field.value = getDeckel(S.shots);
+    toast("Deckel konnte nicht gespeichert werden.", true);
+  }
+  estimate();
+});
 for (const [id, path] of [["f_project", "frames"], ["s_project", "shots"], ["n_project", "narrate"], ["c_project", "cut"]])
-  $("#" + id).addEventListener("input", (e) => { S[path].project = e.target.value; save(); });
+  $("#" + id).addEventListener("input", (e) => { S[path].project = e.target.value; if (path === "shots") $("#s_deckel").value = getDeckel(S.shots); save(); estimate(); });
 (async () => {
   if (!LIVE) {
-    $("#offline").innerHTML = `<div class="hint" style="border-color:var(--bad)"><b>This is a static preview — nothing here is connected.</b><br>Start the real panel: double-click <b>Flow Studio.command</b> in the flow-mcp folder, then use <b>http://127.0.0.1:8787</b>.</div>`;
-    $("#status").innerHTML = `<span class="pill"><i class="tally down"></i>Not connected</span>`;
+    setStudioMode(studioMode);
+    $("#status").textContent = "Studio offline";
+    connectionHint('Öffne das gestartete Flow Studio unter <a href="http://127.0.0.1:8787">127.0.0.1:8787</a>.');
     renderAll(); showTab(S.tab); return;
   }
-  try { [TECH, VOICES] = await Promise.all([api("techniques"), api("voices")]); } catch { VOICES = { gemini: [], mac: [] }; }
+  try { [TECH, VOICES] = await Promise.all([api("techniques"), api("voices")]); } catch { VOICES = { gemini: [] }; }
   applyPlace(VOICES.place);
   loadCast().then((c) => { CAST = c; renderCast(); }).catch(() => {});
-  renderAll(); showTab(S.tab); poll(true); loadGallery();
+  setStudioMode(studioMode);
+  renderAll(); showTab(S.tab); poll(true); loadGallery(S.videoRun ? slateFolder(S.videoRun.project) : undefined);
 })();
 </script>
 </body>
