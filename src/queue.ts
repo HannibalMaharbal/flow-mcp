@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 
 export type JobStatus = "queued" | "running" | "done" | "failed" | "cancelled";
 
@@ -14,6 +16,7 @@ export interface SceneParams {
   first_frame?: string;
   last_frame?: string;
   reference_images?: string[];
+  expected_flow_project?: string;
   chain_from?: string;
   reference_from?: string;
   edit_asset?: string;
@@ -46,6 +49,7 @@ export interface Job {
   progress?: string;
   note?: string;
   error?: string;
+  recovery_persisted?: boolean;
   // Scene numbers a batch still could not make after all its own retries; flow_retry redoes just these.
   failed_scenes?: number[];
   createdAt: string;
@@ -65,11 +69,12 @@ export class JobQueue {
   private lastFinished = 0;
   pausedReason: string | null = null;
 
-  constructor(private runner: JobRunner) {}
+  constructor(private runner: JobRunner, private automationResults?: string) {}
 
   add(params: SceneParams): Job {
+    const id = randomUUID();
     const job: Job = {
-      id: randomUUID().slice(0, 8),
+      id: params.expected_flow_project ? id : id.slice(0, 8),
       status: "queued",
       params,
       files: [],
@@ -86,7 +91,30 @@ export class JobQueue {
   }
 
   get(id: string): Job | undefined {
-    return this.jobs.get(id);
+    const active = this.jobs.get(id);
+    if (active || !this.automationResults || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(id)) return active;
+    try {
+      const result = JSON.parse(readFileSync(join(this.automationResults, `${id}.json`), "utf8")) as Job | null;
+      if (result?.id === id && result.params?.expected_flow_project && Array.isArray(result.files)
+          && ["done", "failed", "cancelled"].includes(result.status)) return result;
+    } catch {
+      // An absent or unreadable snapshot stays unknown and cannot enqueue a job.
+    }
+  }
+
+  private saveAutomationResult(job: Job): void {
+    if (!this.automationResults || !job.params.expected_flow_project || job.status === "queued") return;
+    try {
+      mkdirSync(this.automationResults, { recursive: true, mode: 0o700 });
+      const file = join(this.automationResults, `${job.id}.json`);
+      const temporary = `${file}.${randomUUID()}.pending`;
+      writeFileSync(temporary, JSON.stringify({ ...job, recovery_persisted: true }), { flag: "wx", mode: 0o600 });
+      renameSync(temporary, file);
+      job.recovery_persisted = true;
+    } catch {
+      job.recovery_persisted = false;
+      job.note = [job.note, "Automation result could not be saved for restart recovery."].filter(Boolean).join(" ");
+    }
   }
 
   list(): Job[] {
@@ -100,6 +128,7 @@ export class JobQueue {
       job.status = "queued";
       job.error = undefined;
       job.finishedAt = undefined;
+      job.recovery_persisted = undefined;
       void this.work();
     }
     return job;
@@ -110,6 +139,7 @@ export class JobQueue {
     if (job && job.status === "queued") {
       job.status = "cancelled";
       job.finishedAt = new Date().toISOString();
+      this.saveAutomationResult(job);
     }
     return job;
   }
@@ -145,6 +175,7 @@ export class JobQueue {
           job.status = retryable && job.attempts <= (job.params.retries ?? 1) ? "queued" : "failed";
         }
         job.finishedAt = new Date().toISOString();
+        this.saveAutomationResult(job);
         this.lastFinished = Date.now();
       }
     } finally {

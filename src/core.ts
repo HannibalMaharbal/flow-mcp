@@ -1,10 +1,12 @@
-import { existsSync, mkdirSync, readdirSync, statSync } from "node:fs";
+import { createHash, randomUUID } from "node:crypto";
+import { constants, copyFileSync, createReadStream, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync, type BigIntStats } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { z } from "zod";
-import { assemble, localVoices, speakLocally, voiceTrack } from "./assemble.js";
+import { assemble, voiceTrack } from "./assemble.js";
 import { GEMINI_VOICES, geminiKey, saveGeminiKey, speakWithGemini } from "./gemini.js";
 import { extractLastFrame } from "./chain.js";
+import { HOME_DIR } from "./chrome.js";
 import { burnCaptions, captionedName, captionSetup, previewCaptions, transcribe } from "./captions.js";
 import { characterLook, createCharacter, downloadAsset, trashAsset, editCharacter, getFlowState, listAssets, listCharacters, rememberCharacter, runAgentBatch, runContinue, runEdit, runGeneration } from "./flow.js";
 import { JobQueue, type Job } from "./queue.js";
@@ -15,6 +17,185 @@ export const OUTPUT_ROOT = process.env.FLOW_MCP_OUTPUT ?? join(homedir(), "flow-
 const words = (s: string) => s.split(/[^a-z0-9]+/i).filter((w) => w.length > 3).map((w) => w.toLowerCase());
 
 export const projectDir = (project: string) => resolve(OUTPUT_ROOT, project.replace(/[^\w.-]+/g, "_"));
+
+const narrationRegistry = join(HOME_DIR, "gemini-narration-hashes");
+async function narrationHash(file: string): Promise<string> {
+  if (!statSync(file).isFile()) throw new Error("Audio source must be a regular file.");
+  const hash = createHash("sha256");
+  for await (const chunk of createReadStream(file)) hash.update(chunk);
+  return hash.digest("hex");
+}
+const inside = (directory: string, file: string) => {
+  const path = relative(directory, file);
+  return !isAbsolute(path) && path.split(/[\\/]/)[0] !== "..";
+};
+
+const MAX_NARRATION_WER = 0.05;
+
+function narrationWer(expected: string, heard: string): number {
+  const normalize = (line: string) => line.normalize("NFKC").toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu) ?? [];
+  const reference = normalize(expected);
+  const transcript = normalize(heard);
+  if (!reference.length || !transcript.length) throw new Error("Cannot verify Gemini narration without reference and transcribed words.");
+  const distances = Array.from({ length: reference.length + 1 }, (_, index) => index);
+  for (const [index, word] of transcript.entries()) {
+    let diagonal = distances[0];
+    distances[0] = index + 1;
+    for (const [offset, expectedWord] of reference.entries()) {
+      const column = offset + 1;
+      const previous = distances[column];
+      distances[column] = Math.min(previous + 1, distances[offset] + 1, diagonal + Number(word !== expectedWord));
+      diagonal = previous;
+    }
+  }
+  return distances[reference.length] / reference.length;
+}
+
+export async function validateNarrationSources(recordings: string[], humanConfirmed?: boolean, music?: string, geminiConfirmed?: boolean, automation = false): Promise<string | undefined> {
+  const preview = projectDir("_preview");
+  let validatedMusic = music;
+  for (const [index, file] of (music ? [...recordings, music] : recordings).entries()) {
+    if (inside(preview, resolve(file))) throw new Error("Studio-generated preview audio cannot be included in the mix.");
+    const source = realpathSync(file);
+    if (existsSync(preview) && inside(realpathSync(preview), source)) {
+      throw new Error("Studio-generated preview audio cannot be included in the mix.");
+    }
+    const sha256 = await narrationHash(source);
+    const record = join(narrationRegistry, sha256);
+    if (lstatSync(record, { throwIfNoEntry: false })) {
+      if (geminiConfirmed !== true) throw new Error("Gemini-generated narration requires gemini_voice_confirmed: true.");
+      try {
+        if (!lstatSync(record).isFile()) throw new Error("Invalid synthesis record");
+        const proof = JSON.parse(readFileSync(record, "utf8"));
+        if (proof.engine !== "gemini" || proof.sha256 !== sha256 ||
+            typeof proof.text !== "string" || typeof proof.transcript !== "string" ||
+            proof.wer !== narrationWer(proof.text, proof.transcript) || proof.wer > MAX_NARRATION_WER) {
+          throw new Error("Invalid synthesis record");
+        }
+      } catch {
+        throw new Error("Gemini-generated narration requires a matching synthesis record with WER ≤ 5%.");
+      }
+    } else if ([file, source].some((path) => /^narration-\d+-[a-f0-9-]{36}\.m4a$/i.test(basename(path))) ||
+               [file, source].some((path) => lstatSync(`${path}.tts-gate.json`, { throwIfNoEntry: false }))) {
+      throw new Error("Synthetic narration requires a matching Gemini synthesis record with WER ≤ 5%.");
+    } else if (index < recordings.length) {
+      if (automation) throw new Error("Automation requires technically verified narration with a matching Gemini synthesis record and WER ≤ 5%.");
+      if (humanConfirmed !== true) throw new Error("Confirm that unregistered narration files are real human recordings.");
+    } else if (automation) {
+      const musicDir = process.env.FLOW_MCP_MUSIC_DIR;
+      if (!musicDir || !statSync(musicDir, { throwIfNoEntry: false })?.isDirectory() ||
+          !inside(realpathSync(musicDir), source)) {
+        throw new Error("Automation requires unregistered music to be inside the directory configured by FLOW_MCP_MUSIC_DIR.");
+      }
+    }
+    if (automation && index === recordings.length) validatedMusic = source;
+  }
+  return validatedMusic;
+}
+
+function automationOutput(directory: string, configuredRoot = resolve(OUTPUT_ROOT)): string {
+  if (dirname(directory) !== configuredRoot &&
+      (!existsSync(configuredRoot) || dirname(directory) !== realpathSync(configuredRoot))) {
+    throw new Error("Choose a project folder name for this automation run.");
+  }
+  mkdirSync(configuredRoot, { recursive: true });
+  const root = realpathSync(configuredRoot);
+  const target = join(root, basename(directory));
+  const entry = lstatSync(target, { throwIfNoEntry: false });
+  if (entry) {
+    const resolved = existsSync(target) ? realpathSync(target) : undefined;
+    if (!resolved || dirname(resolved) !== root || !entry.isDirectory()) {
+      throw new Error("The automation output must be a project directory inside the output root, without a symbolic link.");
+    }
+  }
+  return target;
+}
+
+function sameDirectory(path: string, expected: BigIntStats): boolean {
+  const entry = lstatSync(path, { throwIfNoEntry: false, bigint: true });
+  return !!entry?.isDirectory() && entry.dev === expected.dev && entry.ino === expected.ino;
+}
+
+// Keep the filesystem's directory reference while publishing. No await or other job runs with
+// the working directory changed, and relative writes cannot follow a replacement project link.
+function inDirectory<T>(directory: string, expected: BigIntStats, action: () => T): T {
+  const previous = process.cwd();
+  process.chdir(directory);
+  try {
+    if (!sameDirectory(".", expected)) throw new Error("The automation output directory changed during the job.");
+    return action();
+  } finally {
+    process.chdir(previous);
+  }
+}
+
+async function runAutomationGeneration(job: Job): Promise<string[]> {
+  const configuredRoot = resolve(OUTPUT_ROOT);
+  const target = automationOutput(job.params.output_dir, configuredRoot);
+  const root = dirname(target);
+  const rootEntry = lstatSync(root, { bigint: true });
+  if (!rootEntry.isDirectory()) throw new Error("The automation output root changed during the job.");
+  const targetEntry = inDirectory(root, rootEntry, () => {
+    if (realpathSync(configuredRoot) !== root || !sameDirectory(root, rootEntry)) {
+      throw new Error("The automation output root changed during the job.");
+    }
+    const name = basename(target);
+    if (!lstatSync(name, { throwIfNoEntry: false })) mkdirSync(name);
+    const entry = lstatSync(name, { bigint: true });
+    if (!entry.isDirectory()) throw new Error("The automation output must be a project directory without a symbolic link.");
+    return entry;
+  });
+
+  const verifyTarget = () => {
+    if (realpathSync(configuredRoot) !== root || !sameDirectory(root, rootEntry) || !sameDirectory(target, targetEntry)) {
+      throw new Error("The automation output directory changed during the job.");
+    }
+  };
+  mkdirSync(HOME_DIR, { recursive: true });
+  const staging = mkdtempSync(join(resolve(HOME_DIR), "automation-output-"));
+  // The driver uses the project directory's basename for titles in Flow.
+  const stagedOutput = join(staging, basename(target));
+  // Keep the queued parameters visible to numbering, status and restart recovery.
+  const params = { ...job.params, output_dir: stagedOutput };
+  const stagedJob = new Proxy(job, {
+    get: (original, key) => key === "params" ? params : Reflect.get(original, key),
+  });
+  try {
+    // The driver in flow.ts checks the open project against expected_flow_project.
+    const files = await runGeneration(stagedJob);
+    const entries = readdirSync(stagedOutput, { withFileTypes: true });
+    const names = new Set(entries.map((entry) => entry.name));
+    if (entries.some((entry) => !entry.isFile()) ||
+        files.some((file) => dirname(file) !== stagedOutput || !names.has(basename(file)))) {
+      throw new Error("Flow returned unexpected files for the automation output.");
+    }
+
+    verifyTarget();
+    inDirectory(target, targetEntry, () => {
+      const published: string[] = [];
+      try {
+        verifyTarget();
+        for (const name of names) {
+          const temporary = `.pending-${randomUUID()}`;
+          try {
+            copyFileSync(join(stagedOutput, name), temporary, constants.COPYFILE_EXCL);
+            linkSync(temporary, name);
+            published.push(name);
+          } finally {
+            rmSync(temporary, { force: true });
+          }
+        }
+        verifyTarget();
+      } catch (error) {
+        for (const name of published) rmSync(name, { force: true });
+        throw error;
+      }
+    });
+    return files.map((file) => join(target, basename(file)));
+  } finally {
+    rmSync(staging, { recursive: true, force: true });
+  }
+}
 
 const sceneSchema = z.object({
   prompt: z.string().min(1).describe("Full English prompt for one clip: action, shot and camera move, location, style, light, sound."),
@@ -97,6 +278,11 @@ export const shapes = {
   generate: {
     project: z.string().min(1).describe("Folder name for the downloaded clips, e.g. 'HotelPromo'."),
     scenes: z.array(sceneSchema).min(1).max(100),
+    automation: z.object({
+      request_id: z.string().regex(/^[A-Za-z0-9_-]{1,80}$/),
+      flow_project_id: z.uuid(),
+      credit_budget: z.number().int().nonnegative(),
+    }).optional().describe("For a pre-approved automation run. Reusing the request ID returns the original jobs when active or recoverable from saved results. The budget and Flow project are enforced."),
   },
   wait: {
     job_ids: z.array(z.string()).optional().describe("Job ids from a queued call, or the task_id of a call that answered still_working. Default: every queued job."),
@@ -115,13 +301,12 @@ export const shapes = {
     clips: z.array(z.string()).optional().describe("Absolute clip paths in play order. Default: every scene-NN.mp4 in the project folder (first variant of each)."),
     music: z.string().optional().describe("Absolute path to a music file; looped and trimmed to the film length."),
     music_volume: z.number().min(0).max(1).default(0.25),
-    clip_volume: z
-      .number()
-      .min(0)
-      .max(1)
-      .default(1)
-      .describe("Volume of the clips' own sound, 0-1. Lower it (around 0.2-0.3) so a narration sits clearly on top; 1 keeps it as recorded."),
-    voiceover: z.string().optional().describe("Absolute path to a voiceover audio file, starts at 0:00."),
+    clip_volume: z.number().min(0).max(1).default(0).describe("Source clip audio, muted by default."),
+    clip_audio_confirmed: z.boolean().optional().describe("Set true only after checking source clip audio has no synthetic speech."),
+    voiceover: z.string().optional().describe("Absolute path to a human recording or registered Gemini take, starts at 0:00."),
+    expected_flow_project: z.string().uuid().optional().describe("Required for automation callers. Pass the flow_project_id used for generation."),
+    human_voice_confirmed: z.boolean().optional().describe("Interactive Studio or MCP only. Set true for verified real human speech in unregistered narration."),
+    gemini_voice_confirmed: z.boolean().optional().describe("Set true to allow Gemini audio with a matching synthesis hash and verified word error rate of at most 5%."),
     voice_lines: z
       .array(
         z.object({
@@ -135,9 +320,10 @@ export const shapes = {
       .max(60)
       .optional()
       .describe(
-        "A timed voiceover built from separate lines, each placed at its own moment in the film - for example lines cut from several Flow takes in your avatar's voice, each landing on the title it describes. Replaces `voiceover`.",
+        "A timed voiceover built from separate lines, each placed at its own moment in the film - for example lines cut from real human takes, each landing on the title it describes. Replaces `voiceover`.",
       ),
     output_name: z.string().default("final"),
+    resolve_export: z.boolean().optional().describe("Prepare the final mix for DaVinci Resolve with a −14 LUFS target."),
     hold_last_frame: z.boolean().default(true).describe("Freeze the final frame so a longer voiceover is not cut off."),
   },
   transcribe: {
@@ -176,14 +362,9 @@ export const shapes = {
   voices: {},
   narrate: {
     project: z.string().min(1).describe("Folder for the narration audio."),
-    engine: z
-      .enum(["gemini", "mac"])
-      .default("gemini")
-      .describe(
-        "'gemini' uses Google AI Studio's text-to-speech - the same voices Flow has, free on the AI Studio tier, no length limit, needs a key in ~/.flow-mcp/gemini-key. 'mac' uses a voice installed on this computer (macOS voices on a Mac, the built-in speech voices on Windows): free, instant, no key.",
-      ),
-    text: z.string().min(1).max(400).describe("The line to speak. About 20 words fits 8 s, 30 words fits 12 s; anything longer needs a longer take."),
-    voice: z.string().min(1).default("Charon").describe("Voice name from flow_voices, e.g. Charon (informative), Aoede (breezy), Gacrux (mature) for Google; Zoe or Samantha for macOS."),
+    engine: z.literal("gemini").default("gemini").describe("Google AI Studio text-to-speech. macOS and Edge TTS are disabled."),
+    text: z.string().trim().min(1).max(400).describe("The line to speak, up to 400 characters."),
+    voice: z.string().min(1).default("Charon").describe("Gemini voice name from flow_voices, e.g. Charon, Aoede or Gacrux."),
     style: z.string().max(200).optional().describe("Delivery note for the 'gemini' engine, e.g. 'slowly and warmly, like a documentary narrator'."),
   },
   edit: {
@@ -265,10 +446,11 @@ export const shapes = {
 
 type Args<K extends keyof typeof shapes> = z.infer<z.ZodObject<(typeof shapes)[K]>>;
 
-export const jobView = ({ id, status, params, files, attempts, credits, progress, note, error, failed_scenes }: Job) => ({
+export const jobView = ({ id, status, params, files, attempts, credits, progress, note, error, failed_scenes, recovery_persisted }: Job) => ({
   id,
   status,
   project: params.output_dir,
+  automation: Boolean(params.expected_flow_project),
   scene: params.file_stem,
   prompt: params.prompt,
   attempts,
@@ -278,6 +460,7 @@ export const jobView = ({ id, status, params, files, attempts, credits, progress
   note,
   error,
   failed_scenes,
+  recovery_persisted,
 });
 
 // One implementation runs in whichever process owns the Flow tab; the other process talks to it over HTTP (remote.ts).
@@ -332,6 +515,7 @@ const BUSY = "A generation is running in the Flow tab. Wait for it to finish (fl
 
 export class LocalCore implements Core {
   private queue: JobQueue = new JobQueue(async (job) => {
+    if (job.params.expected_flow_project) automationOutput(job.params.output_dir);
     const { chain_from, reference_from } = job.params;
     if (reference_from) {
       const still = this.queue.get(reference_from)?.files.find((f) => /\.(jpe?g|png|webp)$/i.test(f));
@@ -346,15 +530,16 @@ export class LocalCore implements Core {
     if (job.params.continue_from) return runContinue(job);
     if (job.params.agent_scenes) return runAgentBatch(job);
     if (job.params.edit_asset) return runEdit(job);
+    if (job.params.expected_flow_project) return runAutomationGeneration(job);
     return runGeneration(job);
-  });
+  }, join(HOME_DIR, "automation-results"));
 
   async status({ detailed }: Args<"status">) {
     const flow = await getFlowState(detailed && !this.queue.busy);
     return { flow, pacing: this.queue.pausedReason, output_root: OUTPUT_ROOT, jobs: this.queue.list().map(jobView) };
   }
 
-  async generate({ project, scenes }: Args<"generate">) {
+  async generate({ project, scenes, automation }: Args<"generate">) {
     const invalid = scenes.findIndex((s, i) => s.chain_previous && (i === 0 || s.first_frame || s.type === "image"));
     if (invalid >= 0) {
       throw new Error(`Scene ${invalid + 1}: chain_previous needs a preceding video scene in the same call and cannot be combined with first_frame.`);
@@ -364,7 +549,35 @@ export class LocalCore implements Core {
     const unknown = scenes.find((s) => s.technique && !techniqueById(s.technique));
     if (unknown) throw new Error(`Unknown technique "${unknown.technique}". Call flow_techniques for valid ids.`);
 
-    const output_dir = projectDir(project);
+    let output_dir = projectDir(project);
+    let reservation: { file: string; fingerprint: string } | undefined;
+    if (automation) {
+      output_dir = automationOutput(output_dir);
+      const maxCredits = scenes.reduce((total, scene) => total + scene.max_credits, 0);
+      if (maxCredits > automation.credit_budget) throw new Error(`Scene limits total ${maxCredits} credits, above the approved automation budget of ${automation.credit_budget}.`);
+      const directory = join(HOME_DIR, "automation-runs");
+      mkdirSync(directory, { recursive: true, mode: 0o700 });
+      const file = join(directory, `${automation.request_id}.json`);
+      const fingerprint = createHash("sha256").update(JSON.stringify({ project, scenes, automation })).digest("hex");
+      try {
+        // Reserve before enqueueing. If the service is interrupted, fail closed on a repeat.
+        writeFileSync(file, JSON.stringify({ fingerprint }), { flag: "wx", mode: 0o600 });
+        reservation = { file, fingerprint };
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+        const prior = JSON.parse(readFileSync(file, "utf8")) as { fingerprint: string; job_ids?: string[] };
+        if (prior.fingerprint !== fingerprint) throw new Error("This automation request ID is already reserved for a different payload.");
+        if (!prior.job_ids) throw new Error("This automation request was reserved but its outcome is unknown. Check Flow before starting a new request.");
+        const jobs = prior.job_ids.map((id) => {
+          const job = this.queue.get(id);
+          if (!job) {
+            throw new Error("The original automation jobs are no longer in the queue, for example after a restart. Check Flow before starting a new request.");
+          }
+          return jobView(job);
+        });
+        return { output_dir, job_ids: prior.job_ids, jobs };
+      }
+    }
     // Continue numbering after whatever is already on disk or queued, so reruns never overwrite earlier scenes.
     const onDisk = existsSync(output_dir) ? readdirSync(output_dir).map((f) => Number(f.match(/^scene-(\d+)/)?.[1] ?? 0)) : [];
     const queued = this.queue.list().filter((j) => j.params.output_dir === output_dir).map((j) => Number(j.params.file_stem.match(/\d+/)?.[0] ?? 0));
@@ -390,6 +603,7 @@ export class LocalCore implements Core {
         this.queue.add({
           ...scene,
           prompt: `${scene.prompt.trim().replace(/\.?$/, ".")}${phrase ? ` ${phrase}` : ""}${lock}${inherit}`,
+          ...(automation ? { expected_flow_project: automation.flow_project_id, retries: 0 } : {}),
           chain_from: chain_previous ? jobs[i - 1].id : undefined,
           reference_from: reference_previous ? jobs[i - 1].id : undefined,
           output_dir,
@@ -397,7 +611,13 @@ export class LocalCore implements Core {
         }),
       );
     }
-    return { output_dir, jobs: jobs.map(jobView) };
+    const job_ids = jobs.map((job) => job.id);
+    if (reservation) {
+      const { file, fingerprint } = reservation;
+      writeFileSync(`${file}.pending`, JSON.stringify({ fingerprint, job_ids }), { mode: 0o600 });
+      renameSync(`${file}.pending`, file);
+    }
+    return { output_dir, job_ids, jobs: jobs.map(jobView) };
   }
 
   async wait({ job_ids, timeout_seconds }: Args<"wait">) {
@@ -407,8 +627,12 @@ export class LocalCore implements Core {
       await new Promise((r) => setTimeout(r, 3000));
     }
     const jobs = pick();
+    const missing_job_ids = (job_ids ?? []).filter((id) => !this.queue.get(id));
     return {
       finished: jobs.every((j) => j.status !== "queued" && j.status !== "running"),
+      missing_job_ids,
+      success: jobs.length > 0 && !missing_job_ids.length && jobs.every((job) =>
+        job.status === "done" && !job.failed_scenes?.length && job.recovery_persisted !== false),
       pacing: this.queue.pausedReason,
       jobs: jobs.map(jobView),
     };
@@ -426,12 +650,14 @@ export class LocalCore implements Core {
     for (const id of ids) {
       const job = this.queue.get(id);
       const p = job?.params;
+      if (p?.expected_flow_project) continue;
       if (job?.failed_scenes?.length && p?.agent_scenes && job.status === "done") {
         // A batch that finished with some images still failed: make just those again, under their own scene numbers,
         // instead of re-running the whole batch. The list moves to the new job, so it is never retried twice.
         const base = Number(p.file_stem.match(/\d+/)?.[0] ?? 1);
         const numbers = p.agent_numbers ?? p.agent_scenes.map((_, i) => base + i);
-        const pick = job.failed_scenes.map((n) => numbers.indexOf(n)).filter((i) => i >= 0);
+        const pick = [...new Set(job.failed_scenes)].map((n) => numbers.indexOf(n)).filter((i) => i >= 0 && i < p.agent_scenes!.length);
+        if (!pick.length) continue;
         job.failed_scenes = undefined;
         jobs.push(
           this.queue.add({
@@ -448,7 +674,7 @@ export class LocalCore implements Core {
       const again = this.queue.retry(id);
       if (again) jobs.push(again);
     }
-    if (!jobs.length) throw new Error("Nothing to retry: no failed jobs, and no batch with failed images.");
+    if (!jobs.length) throw new Error("Nothing to retry: no eligible failed jobs. Automation jobs need a new approved request.");
     return { jobs: jobs.map(jobView) };
   }
 
@@ -475,12 +701,20 @@ export class LocalCore implements Core {
     return { dir, files };
   }
 
-  async assemble({ project, voice_lines, ...rest }: Args<"assemble">) {
+  async assemble({ project, voice_lines, expected_flow_project, human_voice_confirmed, gemini_voice_confirmed, clip_audio_confirmed, ...rest }: Args<"assemble">) {
+    const clip_volume = rest.clip_volume ?? 0;
+    if (clip_volume > 0 && clip_audio_confirmed !== true) throw new Error("Confirm that source clip audio contains no synthetic speech.");
+    const recordings = voice_lines?.length
+      ? voice_lines.map((line) => line.file)
+      : rest.voiceover ? [rest.voiceover] : [];
+    const automation = expected_flow_project !== undefined;
+    rest.music = await validateNarrationSources(recordings, human_voice_confirmed, rest.music, gemini_voice_confirmed, automation);
     const dir = projectDir(project);
-    if (!voice_lines?.length) return assemble({ dir, ...rest });
-    mkdirSync(dir, { recursive: true });
-    const track = await voiceTrack(voice_lines, join(dir, `${rest.output_name.replace(/[^\w.-]+/g, "_")}-voice.wav`));
-    const film = await assemble({ dir, ...rest, voiceover: track.file });
+    const outputDirectory = () => automation ? automationOutput(dir) : dir;
+    if (!voice_lines?.length) return assemble({ dir: outputDirectory(), ...rest, clip_volume });
+    mkdirSync(outputDirectory(), { recursive: true });
+    const track = await voiceTrack(voice_lines, join(outputDirectory(), `${rest.output_name.replace(/[^\w.-]+/g, "_")}-voice.wav`));
+    const film = await assemble({ dir: outputDirectory(), ...rest, clip_volume, voiceover: track.file });
     return { ...film, voice: track };
   }
 
@@ -522,7 +756,7 @@ export class LocalCore implements Core {
       .map((d) => {
         const dir = join(OUTPUT_ROOT, d.name);
         const files = readdirSync(dir)
-          .filter((f) => media.test(f) && !f.endsWith("-lastframe.jpg"))
+          .filter((f) => !f.startsWith(".pending-") && media.test(f) && !f.endsWith("-lastframe.jpg"))
           .map((f) => ({ name: f, path: join(dir, f), kind: /\.(mp4|webm|mov)$/i.test(f) ? "video" : /\.(m4a|mp3|wav|aiff?)$/i.test(f) ? "audio" : "image", mtime: statSync(join(dir, f)).mtimeMs }))
           .sort((a, b) => a.name.localeCompare(b.name));
         return { name: d.name, dir, files, mtime: Math.max(0, ...files.map((f) => f.mtime)) };
@@ -652,15 +886,51 @@ export class LocalCore implements Core {
   async voices() {
     // The panel words itself from these, so a PC never reads "this Mac".
     const place = { computer: COMPUTER, bin: BIN, local_engine: IS_MAC ? "macOS voice" : IS_WIN ? "Windows voice" : "System voice", platform: process.platform };
-    return { gemini: GEMINI_VOICES, gemini_ready: Boolean(geminiKey()), mac: await localVoices(), place };
+    // Keep the empty engine lists for clients that still read those fields.
+    return { edge: [], gemini: GEMINI_VOICES, gemini_ready: Boolean(geminiKey()), mac: [], place };
   }
 
-  async narrate({ project, text, voice, engine, style }: Args<"narrate">) {
+  async narrate({ project, text, voice, engine = "gemini", style }: Args<"narrate">) {
+    if (engine !== "gemini") throw new Error("Only Gemini narration is enabled.");
+    if (!geminiKey()) throw new Error("Configure GEMINI_API_KEY or use the local Studio API set_key before requesting Gemini narration.");
+
     const output_dir = projectDir(project);
+    if (dirname(output_dir) !== resolve(OUTPUT_ROOT)) throw new Error("Choose a project folder name for Gemini narration.");
+    const setup = await captionSetup();
+    if (!setup.ready) {
+      throw new Error(`Gemini narration requires local Whisper to verify the spoken text. Install it: ${setup.whisper_hint ?? "install whisper.cpp and put whisper-cli on your PATH"}.`);
+    }
     mkdirSync(output_dir, { recursive: true });
-    const target = join(output_dir, `${this.nextStem(output_dir, "narration")}.m4a`);
-    const spoken = engine === "mac" ? await speakLocally(text.trim(), voice, target) : await speakWithGemini(text.trim(), voice, target, style);
-    return { output_dir, credits: 0, engine, voice, ...spoken };
+    if (dirname(realpathSync(output_dir)) !== realpathSync(OUTPUT_ROOT)) {
+      throw new Error("The Gemini narration folder must be inside the output root.");
+    }
+    // Concurrent requests may pick the same sequence number before Gemini returns.
+    const target = join(output_dir, `${this.nextStem(output_dir, "narration")}-${randomUUID()}.m4a`);
+    mkdirSync(narrationRegistry, { recursive: true, mode: 0o700 });
+    const pending = join(output_dir, `.pending-${randomUUID()}.m4a`);
+    try {
+      const script = text.trim();
+      const spoken = await speakWithGemini(script, voice, pending, style);
+      const sha256 = await narrationHash(pending);
+      const transcript = await transcribe(pending);
+      const wer = narrationWer(script, transcript.text);
+      if (wer > MAX_NARRATION_WER) {
+        throw new Error(`Gemini narration failed verification: WER ${(wer * 100).toFixed(1)}% exceeds 5%.`);
+      }
+      if (await narrationHash(pending) !== sha256) throw new Error("Gemini narration changed during verification.");
+      const proof = join(narrationRegistry, sha256);
+      const pendingProof = join(narrationRegistry, `.pending-${randomUUID()}`);
+      try {
+        writeFileSync(pendingProof, JSON.stringify({ engine, sha256, wer, text: script, transcript: transcript.text, model: transcript.model }), { flag: "wx", mode: 0o600 });
+        renameSync(pendingProof, proof);
+      } finally {
+        rmSync(pendingProof, { force: true });
+      }
+      renameSync(pending, target);
+      return { output_dir, credits: 0, engine, voice, ...spoken, output: target };
+    } finally {
+      rmSync(pending, { force: true });
+    }
   }
 
   async techniques({ category }: Args<"techniques">) {

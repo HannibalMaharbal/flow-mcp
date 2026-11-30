@@ -17,6 +17,26 @@ import { FFMPEG_HINT, IS_MAC, IS_WIN } from "./platform.js";
 const run = promisify(execFile);
 const FFMPEG = process.env.FLOW_MCP_FFMPEG ?? "ffmpeg";
 const FFPROBE = process.env.FLOW_MCP_FFPROBE ?? "ffprobe";
+const MLX_WHISPER = join(homedir(), "Hannibal/02_AI/Projekte/video-toolkit/.venv/bin/mlx_whisper");
+const MLX_MODEL = "mlx-community/whisper-large-v3-turbo";
+function useMlx(): boolean {
+  if (!IS_MAC || process.env.FLOW_MCP_WHISPER || process.env.FLOW_MCP_WHISPER_MODEL || !existsSync(MLX_WHISPER)) return false;
+  const hfHome = process.env.HF_HOME ?? join(process.env.XDG_CACHE_HOME ?? join(homedir(), ".cache"), "huggingface");
+  const hub = process.env.HF_HUB_CACHE ?? process.env.HUGGINGFACE_HUB_CACHE ?? join(hfHome, "hub");
+  const model = join(hub, `models--${MLX_MODEL.replace("/", "--")}`);
+  try {
+    const revision = readFileSync(join(model, "refs", "main"), "utf8").trim();
+    if (!/^[a-f0-9]{40}$/.test(revision)) return false;
+    const snapshot = join(model, "snapshots", revision);
+    const available = (name: string) => {
+      const stat = statSync(join(snapshot, name), { throwIfNoEntry: false });
+      return Boolean(stat?.isFile() && stat.size > 0);
+    };
+    return available("config.json") && (available("weights.safetensors") || available("weights.npz"));
+  } catch {
+    return false;
+  }
+}
 const WHISPER = process.env.FLOW_MCP_WHISPER ?? "whisper-cli";
 // Transcripts and preview stills; the panel is allowed to show pictures from here.
 export const CACHE_DIR = join(HOME_DIR, "captions");
@@ -162,12 +182,14 @@ const WHISPER_HINT = IS_MAC
 export async function captionSetup(): Promise<{
   ready: boolean;
   whisper: boolean;
+  engine?: "mlx";
   whisper_hint?: string;
   models: Record<SpeechModel, boolean>;
   download_mb: Record<SpeechModel, number>;
   languages: typeof CAPTION_LANGUAGES;
   models_dir: string;
 }> {
+  if (useMlx()) return { ready: true, whisper: true, engine: "mlx", models: { english: true, other: true, detect: true }, download_mb: { english: 0, other: 0, detect: 0 }, languages: CAPTION_LANGUAGES, models_dir: MODEL_DIR };
   const whisper = await run(WHISPER, ["--help"]).then(
     () => true,
     (err: RunError) => err.code !== "ENOENT",
@@ -330,6 +352,32 @@ function whisperFailed(err: RunError): never {
 }
 
 // language: a whisper code (en, es, ja...) or "auto", which detects it first.
+async function transcribeMlx(wav: string, work: string, language: string): Promise<Transcript> {
+  // The installed MLX Whisper CLI uses type=str2bool for --word-timestamps and requires a value.
+  const args = [wav, "--model", MLX_MODEL, "--output-dir", work, "--output-format", "json", "--word-timestamps", "True"];
+  if (language !== "auto") args.push("--language", language);
+  await run(MLX_WHISPER, args, { ...BIG, env: { ...process.env, HF_HUB_OFFLINE: "1" } }).catch(() => {
+    throw new Error("MLX Whisper konnte die Audiospur nicht transkribieren. Prüfe die Video-Toolkit-Installation und das lokale Whisper-Modell large-v3-turbo.");
+  });
+  type MlxResult = {
+    segments: { words?: { word: string; start: number; end: number }[] }[];
+    language?: string;
+  };
+  let result: MlxResult;
+  try {
+    result = JSON.parse(readFileSync(join(work, "audio.json"), "utf8")) as MlxResult;
+    if (!Array.isArray(result?.segments)) throw new Error("missing segments");
+  } catch {
+    throw new Error("MLX Whisper hat keine lesbare Transkriptionsdatei erzeugt.");
+  }
+  const heard = result.language ?? language;
+  const words = result.segments.flatMap((segment) => Array.isArray(segment?.words) ? segment.words : [])
+    .filter((word) => typeof word?.word === "string" && word.word.trim() && Number.isFinite(word.start) && Number.isFinite(word.end) && word.end > word.start)
+    .map((word) => ({ text: word.word.trim(), start: word.start, end: word.end }));
+  if (!words.length) throw new Error("MLX Whisper hat keine Sprache erkannt.");
+  return { words, text: words.map((word) => word.text).join(joiner(heard)), language: heard, model: MLX_MODEL };
+}
+
 export async function transcribe(video: string, language = "auto"): Promise<Transcript> {
   const info = await probe(video, false);
   if (!info.audio) throw new Error(`"${basename(video)}" has no sound, so there are no words to caption.`);
@@ -343,13 +391,19 @@ export async function transcribe(video: string, language = "auto"): Promise<Tran
     return t;
   };
   // "auto" is remembered on its own, so the language is detected once per video, not on every preview.
-  const autoFile = asked === "auto" ? cacheFile("auto") : undefined;
+  const mlxFile = useMlx() ? cacheFile(MLX_MODEL, asked) : undefined;
+  if (mlxFile && existsSync(mlxFile)) return JSON.parse(readFileSync(mlxFile, "utf8")) as Transcript;
+  const autoFile = !mlxFile && asked === "auto" ? cacheFile("auto") : undefined;
   if (autoFile && existsSync(autoFile)) return JSON.parse(readFileSync(autoFile, "utf8")) as Transcript;
 
   const work = mkdtempSync(join(tmpdir(), "flow-captions-"));
   const wav = join(work, "audio.wav");
   const extract = () => run(FFMPEG, ["-v", "error", "-y", "-i", video, "-vn", "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le", wav], BIG);
   try {
+    if (mlxFile) {
+      await extract();
+      return keep(await transcribeMlx(wav, work, asked), mlxFile);
+    }
     let lang = asked;
     if (lang === "auto" && !process.env.FLOW_MCP_WHISPER_MODEL) {
       await extract();

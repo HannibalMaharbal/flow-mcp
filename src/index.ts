@@ -263,9 +263,9 @@ server.registerTool(
 server.registerTool(
   "flow_narrate",
   {
-    title: "Record narration in a Flow voice",
+    title: "Generate narration with Gemini",
     description:
-      "Record narration as an .m4a, free and instantly. `engine: \"gemini\"` uses Google AI Studio's text-to-speech (the same voices Flow has, needs a free key in ~/.flow-mcp/gemini-key, and takes a `style` note like 'warmly, like a documentary narrator'); `engine: \"mac\"` uses a voice installed on this computer (macOS, or Windows' built-in speech voices). Neither costs credits or caps the length. flow_assemble can lay the result over a film.",
+      "Generate Gemini narration as .m4a using a configured Gemini API key. Uses zero Flow credits.",
     inputSchema: shapes.narrate,
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
   },
@@ -276,7 +276,7 @@ server.registerTool(
   "flow_voices",
   {
     title: "List Flow voices",
-    description: "Narrator voices available for flow_narrate: Google AI Studio's (with whether a key is set up) and the English voices installed on this computer.",
+    description: "List Gemini narration voices and whether a Gemini API key is configured.",
     inputSchema: shapes.voices,
     annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
   },
@@ -288,7 +288,7 @@ server.registerTool(
   {
     title: "Assemble clips into one video",
     description:
-      "Join a project's downloaded scene clips in order into one MP4 (local ffmpeg, no credits). Keeps each clip's own sound and can lay a music track and a voiceover on top.",
+      "Join a project's downloaded scene clips in order into one MP4 (local ffmpeg, no credits). Can mix music, confirmed source audio and narration. Gemini narration requires explicit confirmation and a matching synthesis record with a word error rate of at most 5%.",
     inputSchema: shapes.assemble,
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   },

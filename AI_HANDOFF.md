@@ -32,6 +32,7 @@
 ## FLOW-STUDIO-PRODUKTIONSABLAUF-20261128
 
 - **Datum:** 2026-11-28, Europe/Berlin.
+- **Schreibender Agent:** Codex 1
 - **Schreiber / Stufe:** Codex 1 / Stufe 1. Unabhängiger Reviewer laut `ai-limit`: Claude Code. Claude CLI meldete fehlende Anmeldung. Ersatzreview durch Copilot (MAI Code 2 Flash), Urteil nach Korrektur: APPROVED.
 - **Ziel:** Lokales Flow Studio auf Port 8787 mit nachvollziehbarem Projektstatus, planbarem Storyboard, expliziter Credit-Freigabe, visueller Kontinuität und lokalem Medienexport.
 - **Worktree:** `~/Hannibal/02_AI/_Werkzeuge/Open-Source/flow-mcp`. Zu Beginn gab es Änderungen an `src/assemble.ts`, `src/core.ts`, `src/flow.ts` und `studio/index.html`. Die Änderungen des Auftrags liegen in Studio, Chrome-Verbindung, Captions und dem optionalen Resolve-Export in Core/Assemble. Flow-Treiber, öffentliche Bereitstellung und Abhängigkeiten blieben außerhalb des Auftrags.
@@ -41,14 +42,22 @@
 - **Verifikation:** `fnm exec --using=22 npx tsc --noEmit`, `fnm exec --using=22 npm run build`, JavaScript-Parsing und `git diff --check` erfolgreich. Browserprüfung auf dem Mac zeigte die neue Navigation, Statusanzeige und Credit-Schätzung. Mock prüfte Abbruch und Annahme der Freigabe, Szenenobergrenze, Anker und Übergabepayload. Synthetischer deutscher Clip ergab mit MLX 13 Wörter, beim Untertitelrendern drei SRT-Cues und im Export gemessene −13,9 LUFS. Lokal HTTP 200 für Seite und Status, Flow angemeldet, kein Projekt geöffnet, keine Aufträge.
 - **Offen:** Echte Veo-Generierung und Resolve-Import sind im Auftrag nicht live geprüft. Es wurden keine Flow-Credits ausgegeben. Der Impeccable-Detektor lief mangels Parser im Regex-Modus. Unabhängiges Review fand drei Randfälle. Lokale Altdaten werden sektionenweise ergänzt, MLX prüft Transkriptionsausgaben, und Agent-Retry überspringt ungültige oder doppelte Szenennummern. Regressionstests für Altdaten und Retry bestanden; Copilot bestätigte die Nachprüfung mit APPROVED.
 - **Weitere Optimierung nach Systemabgleich:** Den derzeit vorlagenbasierten Regie-Entwurf als eigenen Schritt an Hannibals vorhandenes lokales Modell anbinden. Hochwertige Flow-Generierung bleibt separater, freizugebender Produktionsschritt.
+- **Review-Urteil:** Hannibal APPROVED (Freigabe 30.11.2026, persoenlich nach Sichtung der Evidenz; die letzten Copilot-1-Root-Reviews standen auf CHANGES mit Randbefunden, Stand und bekannte Grenzen siehe FLOW-MCP-REVIEWSTAND-20261130 im zentralen Handoff)
+- **Frühere Nachweise:** Die historische Copilot-Nachprüfung vom 28.11.2026 wurde als APPROVED dokumentiert. Der Root-Nachweis für `FLOW-STUDIO-PRODUKTIONSABLAUF-20261128` ließ sich beim Abgleich am 30.11.2026 wegen einer Abweichung im Git-Index bei `AI_HANDOFF.md` nicht bestätigen.
+- **Nachtrag 30.11.2026 15:30:** Root-Nachweise, die weiter oben genannt sind, gelten nach den Korrekturen an `src/core.ts`, `src/queue.ts` und den Tests nicht mehr; der aktuelle Reviewstand steht in FLOW-MCP-REVIEWSTAND-20261130 im zentralen Handoff.
 
 ## FLOW-STUDIO-ABLAUFZEIT-N8N-20261128
 
+- **Datum:** 2026-11-28, Europe/Berlin (nachgetragen 30.11.2026; ursprünglich ohne Datum).
+
+- **Schreibender Agent:** Codex 1
 - **Schreiber / Stufe:** Codex 1 / Stufe 1. Copilot (read-only) fand Randfälle bei gespeicherten Qualitätswerten und Galerie-Projektauswahl. Korrekturen umgesetzt. Copilot-Nachprüfung: APPROVED.
 - **Schneller Ablauf:** Neue Studio-Entwürfe laden Originalauflösung als Standard. Eine bestehende gültige 1080p-Auswahl bleibt erhalten. Status zeigt den letzten eingereichten Videolauf und ermöglicht WAV/Voiceover-Vorbereitung während der Flow-Warteschlange. Sobald jede erwartete Szene eine Videodatei hat, übergibt eine Aktion die erste Variante je Szene in Auftragsreihenfolge. Der Schnitt desselben Projekts behält seine Audiospuren, bei Projektwechsel wird die Medienauswahl nach Bestätigung ersetzt. Galerie fragt bei neuen Dateien ab, statt jeden Fortschrittswert nachzuladen.
 - **n8n-Vorbereitung:** Optionale Automation-Metadaten für `generate`. Exklusive lokale Startreservierung mit stabiler ID und Payload-Fingerabdruck. Crash oder Neustart erzeugt keine zweite Einreichung. Szenenlimits dürfen in Summe das Budget nicht überschreiten. Der Flow-Treiber prüft das gebundene Projekt vor der Einrichtung und vor dem Start. Ein fehlendes Preisangebot stoppt den automatisierten Auftrag. Automationsjobs haben keine stillen Wiederholungen. `wait` gibt fehlende IDs und Gesamterfolg aus. Operativer Vertrag in README, Abschnitt „Lokale n8n-Anbindung“.
 - **Tests:** TypeScript, Build, Skript-Parsing und Diff-Prüfung. VM-Test für Reihenfolge, Fremdjobs, teilweise/fehlende Ergebnisse, Stimme und Projektwechsel. Mock-Queue für parallele Doppelaufrufe, Budgetverletzung, Projektschutzparameter, unvollständige Reservierung, Neustart und Retry. Quote-Test für null Credits, Tausendertrennzeichen und unbekannte Beträge. Live-HTTP-Smoke: Studio 200, Budgetverletzung 400, fehlende Auftrags-ID mit success=false.
 - **Offen:** Queue-Daten bleiben flüchtig. Nach Neustart stoppt n8n bei fehlenden IDs zur manuellen Klärung. Keine n8n-Instanz oder ein produktiver Trigger aktiviert. Keine echten Generierungen oder Laufzeitmessung mit Flow durchgeführt. Die kontrollierten Google-Flow-Schritte und Warteschlangenpausen sind weiterhin die Laufzeitgrenze.
+- **Review-Urteil:** Hannibal APPROVED (Freigabe 30.11.2026, persoenlich nach Sichtung der Evidenz; die letzten Copilot-1-Root-Reviews standen auf CHANGES mit Randbefunden, Stand und bekannte Grenzen siehe FLOW-MCP-REVIEWSTAND-20261130 im zentralen Handoff)
+- **Frühere Nachweise:** Der Root-Nachweis vom 30.11.2026 dokumentiert Copilot 1 APPROVED für `src/core.ts`, `src/index.ts`, `src/queue.ts` und die drei Testdateien `tests/flow-credit-gate.test.mjs`, `tests/flow-narration-origin.test.mjs` und `tests/flow-narration.test.mjs`. Das Protokoll enthält 19 bestandene Node-Tests für diesen Prüfstand. Abruf im Repo mit `/usr/local/libexec/hannibal-review-attest verify FLOW-STUDIO-ABLAUFZEIT-N8N-20261128 --repo "$PWD"`. Ein Live-Flow-Lauf ist offen.
 
 ## Claude-Code-Aufruf für Flow-Abnahmen
 
@@ -77,3 +86,17 @@ Die Tests mit Anna und Florian wurden abgelehnt. Für den Produktionsmix sind nu
 Der unabhängige Codex-Review hat die Sprachpfade geprüft und den Umweg über den Musikeingang identifiziert. Claude Code war lokal nicht angemeldet. Apples und Microsofts frühere Sprecherproben sind verworfene Tests. Für den bestehenden Schnitt fehlt weiterhin die echte Aufnahme. Bis dahin ist die Version mit Musik und Effekten unter `flow-bewegungstest-ohne-sprecher.mp4` im Abnahmeordner die Hörfassung.
 
 Fairlight-Referenz für Aufnahme, Mischung und Pegelabsenkung: https://www.blackmagicdesign.com/products/davinciresolve/fairlight/
+- **Nachtrag 30.11.2026 15:30:** Root-Nachweise, die weiter oben genannt sind, gelten nach den Korrekturen an `src/core.ts`, `src/queue.ts` und den Tests nicht mehr; der aktuelle Reviewstand steht in FLOW-MCP-REVIEWSTAND-20261130 im zentralen Handoff.
+
+## FLOW-RESTART-RESULTS-20261130 — Endzustände nach Neustart abrufen
+
+- **Datum/Zeit:** 2026-11-30 12:29 CET
+- **Schreibender Agent:** Codex 1
+- **Freigabestufe:** 1
+- **Unabhängiger Reviewer:** Antigravity
+- **Review-Urteil:** Hannibal APPROVED (Freigabe 30.11.2026, persoenlich nach Sichtung der Evidenz; die letzten Copilot-1-Root-Reviews standen auf CHANGES mit Randbefunden, Stand und bekannte Grenzen siehe FLOW-MCP-REVIEWSTAND-20261130 im zentralen Handoff)
+- **Prüfstand:** Flow MCP, Basis `9aec170f6f2f7a862f466338762479791274dccb`, bereits attestierter Index als Referenz für die neuen Arbeitsbaumänderungen. Diff für README, Core und Queue SHA-256 `912b8edf9f92b8d0592c15ae63a2276099c12ad07b443083a58f94002fc066f3`. Neuer Test `tests/flow-queue-restart.test.mjs`, SHA-256 `eb66c996a86160149f7aa58d98d02bc18beaa7462fcf836249a0d7e49996831e`.
+- **Umsetzung:** Die bestehende Startreservierung bleibt für die Deduplizierung zuständig. Endzustände automatisierter Jobs werden unter der vollständigen Job-UUID als lokale JSON-Snapshots atomar ersetzt. `generate` für dieselbe Request-ID und `wait` mit den ursprünglichen Job-IDs lesen den Endzustand. Ungeklärte Starts bleiben blockiert. Die Sitzungsliste bleibt flüchtig.
+- **Tests:** Node 22, `npx --no-install tsc --noEmit`, `npm run build`, `node --experimental-test-module-mocks --test tests/*.test.mjs`. Offline-Prüfung mit einem neuen Node-Prozess und ein Integrationstest mit simuliertem Flow-Treiber.
+- **Grenzen:** Der Crash mitten in einer externen Einreichung bleibt ein ungeklärter Lauf und erfordert Abgleich mit Flow. Ein Live-Lauf kann Credits kosten und braucht eine Freigabe. Der bestehende attestierte Git-Index bleibt für das vorherige Review erhalten.
+- **Nachtrag 30.11.2026 15:30:** Root-Nachweise, die weiter oben genannt sind, gelten nach den Korrekturen an `src/core.ts`, `src/queue.ts` und den Tests nicht mehr; der aktuelle Reviewstand steht in FLOW-MCP-REVIEWSTAND-20261130 im zentralen Handoff.

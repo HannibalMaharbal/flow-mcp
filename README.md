@@ -21,13 +21,13 @@ New here? [GETTING-STARTED.md](GETTING-STARTED.md) takes you from nothing to you
 
 | | |
 |---|---|
-| **macOS or Windows 10/11** | Developed and tested on macOS. Windows is supported (Chrome, the computer's own voices, the Recycle Bin and the panel launcher all have Windows versions), but it hasn't been run on a real PC yet, so please report anything that breaks |
+| **macOS or Windows 10/11** | Developed and tested on macOS. Windows is supported (Chrome, the Recycle Bin and the panel launcher all have Windows versions), but it hasn't been run on a real PC yet, so please report anything that breaks |
 | **Node.js 22 or newer** | `node --version` |
 | **Google Chrome** | Any recent version |
 | **A Google account** | Free. Flow gives every account 50 credits a day; a paid Google AI plan adds more and unlocks 1080p downloads. Developed on a Pro plan |
 | **FFmpeg** *(optional)* | Mac: `brew install ffmpeg` · Windows: `winget install Gyan.FFmpeg`. Needed only to join clips, mix music or record narration |
-| **A Google AI Studio key** *(optional, free)* | Only for the Google narration voices. See below |
-| **whisper.cpp** *(optional, free)* | Only for captions: it hears the words, on your computer. Mac: `brew install whisper-cpp` · Windows: `whisper-cli.exe` from [the whisper.cpp releases](https://github.com/ggml-org/whisper.cpp/releases), on your PATH. The speech model it needs downloads by itself the first time you caption a video: 148 MB for English, 574 MB for any other language |
+| **A Gemini API key** *(optional)* | Only for the Google narration voices. See below |
+| **Local Whisper** *(free)* | Required for `flow_narrate` to verify Gemini audio. Install it if you use captions or transcription. A local MLX Whisper installation with its cached model also works on supported Macs. For whisper.cpp, Mac: `brew install whisper-cpp` · Windows: `whisper-cli.exe` from [the whisper.cpp releases](https://github.com/ggml-org/whisper.cpp/releases), on your PATH. The speech model it needs downloads by itself the first time you transcribe audio: 148 MB for English, 574 MB for any other language |
 
 A display must stay awake: the Chrome window is really being driven, so the machine cannot be
 headless or asleep mid-run.
@@ -128,15 +128,15 @@ Nothing below costs a credit until step 4, and the assistant asks before spendin
 4. **Shoot it.** *"Turn those into three 10-second shots, each starting where the last one ended,
    720p, no more than 15 credits each."* This spends credits. The price is read from Flow's own
    quote first and the scene is skipped if it is over your cap.
-5. **Narrate it.** *"Record this line with a warm documentary voice."* Free, any length.
-6. **Cut it.** *"Join the three shots under the narration, don't freeze the last frame."*
+5. **Prepare narration.** Record the script or generate a separate Gemini take with `flow_narrate` for verification in `flow-film`.
+6. **Cut it.** *"Join the three shots and add my confirmed human recording."*
    The finished file lands in `~/flow-mcp-out/<project>/`.
 
 ---
 
 ## The control panel
 
-The same features, without an AI assistant in the loop:
+Open the Studio control panel:
 
 ```bash
 npm run studio     # then open http://127.0.0.1:8787
@@ -150,13 +150,10 @@ Eight tabs, in the order you would use them:
 - **Frames**: free stills, with *match previous frame* to keep a set on-model.
 - **Shots**: paid clips, with first/last frames, chaining, a live credit estimate, and a card that
   continues a finished clip from its own last frame.
-- **Voice**: free narration in Google's voices or your computer's own. Your saved narrations are listed
-  here to play or delete, and there's a field for your Google AI Studio key (checked with Google, stored
-  only on your computer; never paste it into a chat).
+- **Stimme**: upload a human recording and confirm its source.
 - **Restyle**: change a clip you already have.
 - **Cut**: join any videos into one film, in the order you pick. Upload one, or choose from films you've
-  already made. Add a narration (from your saved ones or an upload) and music, and turn the clips' own
-  sound down so the narration sits on top.
+  already made. Add a verified human recording and music. Clip audio starts muted.
 - **Captions**: put the spoken words on screen, the way short-form videos do, on wide or vertical videos.
   Pick a video and the language spoken in it (about 100 languages, or Detect automatically), choose a
   style (Bold pop, Highlight, Word by word, Clean, Boxed), where it sits (bottom,
@@ -202,7 +199,7 @@ agree on what is running. That API listens on 127.0.0.1 only and needs a per-run
 | `flow_character_edit` | Restyle an existing character in place (free) and save the new portrait; name, personality and voice are kept, so every scene referencing it updates. Pass `look` with the updated description; with only a name it re-saves the current portrait |
 | `flow_characters` | List the project's characters |
 | `flow_techniques` | 39 film-technique prompt presets (camera moves, product shots, transitions, image commands); pass an id as a scene's `technique` |
-| `flow_narrate` | Free narration audio, any length: `gemini` (Google AI Studio text-to-speech, with the same voices Flow has, plus a `style` note) or `mac` (a voice installed on this computer, no key needed) |
+| `flow_narrate` | Generate narration with Gemini TTS. Requires local Whisper and returns an .m4a file after verification at WER ≤ 5%. Uses zero Flow credits. |
 | `flow_voices` | Narrator voices available, and whether a Google key is set up |
 | `flow_captions` | Burn spoken-word captions into any video, landscape or vertical, in one of five styles, at any height and size, in normal, capital or lowercase letters, in about 100 languages; returns the transcript so a misheard word can be fixed and the call repeated (local whisper.cpp, Chrome and FFmpeg, no credits) |
 | `flow_transcribe` | Hear the words in any video or audio on your computer, with each word's start and end time (local whisper.cpp, free) |
@@ -216,13 +213,13 @@ Flow's agent mode and does both.
 
 Output lands in `~/flow-mcp-out/<project>/scene-NN.ext`.
 
-### Narration with Google's voices (optional)
+### Narration
 
-`flow_narrate` with `engine: "mac"` uses your computer's own voices and works out of the box: macOS voices on a
-Mac, the built-in speech voices on Windows. For Google's voices (the same ones Flow offers), get a free key from
-[Google AI Studio](https://aistudio.google.com/apikey) and paste it into **Flow Studio → Voice → Google AI Studio
-key → Save key**. It's checked with Google before it's saved, and stored only on your computer. Or set
-`GEMINI_API_KEY`. Either way, never paste the key into a chat; it would end up in the conversation history.
+Use `flow_voices` to list Gemini voices and check whether a key is configured. Call `flow_narrate` with up to 400 characters. Gemini is the only enabled engine and is the default. The default voice is `Charon`. Use `style` to specify delivery. Configure `GEMINI_API_KEY` in the server environment. Gemini requests are subject to your Google API plan and quota. The server checks for local Whisper before calling Gemini.
+
+In interactive Studio, you deliberately confirm that the recording contains real human speech in the **Stimme** upload dialog. For a manual MCP call, set `human_voice_confirmed: true` only for verified human speech. The assembly API and MCP accept registered Gemini takes with `gemini_voice_confirmed: true`. If an interactive cut uses both kinds of narration in timed `voice_lines`, pass both confirmations. Automated assembly requests must pass `expected_flow_project`. They ignore `human_voice_confirmed` and require a matching synthesis record with WER ≤ 5% for each narration file. Source clip audio is muted by default and has its own `clip_audio_confirmed` flag.
+
+flow-mcp registers the SHA-256 hash of each new Gemini take. A byte-identical copy is still recognized after renaming or moving. Re-encoding changes the bytes, so the API treats the result as unregistered and applies the human confirmation requirement to it when used as narration. That confirmation is a caller attestation. A re-encoded Gemini take is still synthetic speech and must never be attested as human. Keep the registered original to use the Gemini confirmation path. Files produced before registration was introduced are also unregistered.
 
 ---
 
@@ -262,3 +259,28 @@ build."* Then fully quit and reopen your assistant app so it loads the new versi
 This automates Flow's web interface. It can break whenever Google changes that interface, and
 automated use may be against Google's terms of service. Use it on your own account, at your own
 risk.
+
+## Lokale n8n-Anbindung
+
+n8n kann den Produktionsablauf auf demselben Mac über die Studio-API übernehmen. Studio muss laufen und Google Flow muss im dedizierten Chrome angemeldet sein. Von der Flow-Startseite öffnet ein Automatisierungslauf das freigegebene bestehende Projekt anhand seiner ID. Ein anderes bereits offenes Projekt führt zum Abbruch vor der Generierung. Die API bleibt an Loopback gebunden. Für authentifizierte POST-Aufrufe den aktuellen lokalen Token aus `~/.flow-mcp/token` (bzw. `FLOW_MCP_HOME`) als Header `x-flow-token` beziehen. Der Token wechselt mit dem Serverprozess. Token aus Workflow-Exporten und Ausführungsprotokollen heraushalten.
+
+| Schritt | Lokaler API-Aufruf | Übergabe |
+|---|---|---|
+| Vorbereitung | `GET /api/health`, `POST /api/status` mit `{"detailed":false}` | Prüft Studio, Anmeldung und das offene Flow-Projekt. |
+| Freigabe | n8n Wait/Kontrollschritt | Storyboard, Projekt-ID, Szenenlimits und Gesamtbudget zusammen bestätigen. |
+| Einmal starten | `POST /api/generate` | `project`, `scenes` mit je `max_credits` und `automation` mit stabiler `request_id`, `flow_project_id` und `credit_budget`. Antwort enthält `job_ids` in Szenenreihenfolge. |
+| Fortschritt | `POST /api/wait` | Dieselben `job_ids`, `timeout_seconds: 5`. Fehlende IDs und Fehler separat behandeln. Bis zur Fertigmeldung beispielsweise alle 15 Sekunden prüfen. |
+| Schnitt | `POST /api/assemble` | Erst bei `success: true`. Aus jeder erwarteten Szene die erste Videodatei in ursprünglicher Reihenfolge übernehmen. Diese Liste als `clips` senden. `expected_flow_project` auf dieselbe ID wie `automation.flow_project_id` setzen und `resolve_export: true` senden. Für `voiceover` oder `voice_lines` nur registrierte Gemini-Aufnahmen mit passendem Hash und WER ≤ 5 % verwenden und `gemini_voice_confirmed: true` setzen. Automation ignoriert `human_voice_confirmed`. |
+| Untertitel | `POST /api/transcribe`, danach `POST /api/captions` | Audiospur lokal transkribieren, Text prüfen und die SRT-Datei sowie bei Bedarf das eingebrannte Video erzeugen. |
+
+Für HTTP-Wiederholungen dieselbe Anfragen-ID mit demselben Inhalt verwenden. Eine neue ID startet einen neuen Lauf. Bei unklarem Start, fehlenden Auftrags-IDs nach einem Studio-Neustart oder einer fehlgeschlagenen Szene den Ablauf anhalten und den tatsächlichen Stand in Flow prüfen. Studio speichert Startreservierung und Endstatus der Automatisierungsaufträge lokal. Nach einem Neustart können `wait` mit den ursprünglichen Job-IDs und eine Wiederholung mit derselben Anfragen-ID die gespeicherten Endzustände lesen. Fehlt ein Endstatus, bleibt der Auftrag ungeklärt und wird nicht erneut eingereicht. Die allgemeine Auftragsliste zeigt weiterhin nur die aktuelle Sitzung. Ein Automatisierungsauftrag kann bei einem unlesbaren Flow-Preis, Projektwechsel oder Szenenfehler scheitern. Unabhängige Szenen in der Warteschlange können weiterlaufen. Fehlgeschlagene Automatisierungsaufträge werden nicht automatisch erneut gestartet. Für eine neue Generierung eine neue Freigabe einholen.
+
+Beim ersten Test n8n manuell starten und nur Health, Status, Schnitt mit `expected_flow_project` und Untertitel an lokal vorhandenen Testmedien durchlaufen lassen. Einen späteren Trigger erst nach einem freigegebenen Veo-Test aktivieren.
+
+### Bekannte Grenzen
+
+- Zwischen der Narrationsprüfung und dem FFmpeg-Aufruf kann die Audiodatei ausgetauscht werden. Wer lokalen Schreibzugriff auf die Datei oder ihren Ordner hat, kann die Prüfung dadurch umgehen.
+- Aufrufer steuern über Eingabefelder wie `expected_flow_project`, ob die Regeln für Studio/MCP oder für Automation gelten. Flow-MCP hat kein Authentifizierungsmodell. Die Vertrauensgrenze liegt beim lokalen MCP-Aufrufer.
+
+- Für unregistrierte Dateien in `music` muss der Flow-MCP-Prozess `FLOW_MCP_MUSIC_DIR` auf einen ausdrücklich freigegebenen Musikordner setzen. In der Automation werden solche Dateien ohne konfigurierten Ordner oder mit einem Zielpfad außerhalb des Ordners abgelehnt. Registrierte Gemini-Dateien unterliegen weiterhin der Nachweis- und Bestätigungspflicht. Die Ordnerprüfung erkennt keine Sprache. Der Betreiber ist für die Herkunft und den Inhalt der Dateien im freigegebenen Ordner verantwortlich und sollte ihn vor Schreibzugriff durch Automationsaufrufer schützen.
+- Beim Schnitt aktiviert `expected_flow_project` die strengere Narrationsprüfung. Die Herkunft von `clips` wird dabei nicht mit Generierungsjobs oder der Flow-Projekt-ID abgeglichen. Der Aufrufer muss die Clips dem richtigen Lauf zuordnen.

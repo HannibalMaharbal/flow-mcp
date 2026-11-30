@@ -49,7 +49,7 @@ export function chromeExecutable(): string {
   return chromePath;
 }
 
-async function launchChrome(): Promise<void> {
+function openFlowWindow(): void {
   const chromePath = chromeExecutable();
   mkdirSync(PROFILE_DIR, { recursive: true });
   const child = spawn(
@@ -59,11 +59,16 @@ async function launchChrome(): Promise<void> {
       `--remote-debugging-port=${CDP_PORT}`,
       "--no-first-run",
       "--no-default-browser-check",
+      "--new-window",
       inEnglish(FLOW_URL),
     ],
     { detached: true, stdio: "ignore" },
   );
   child.unref();
+}
+
+async function launchChrome(): Promise<void> {
+  openFlowWindow();
   for (let i = 0; i < 40; i++) {
     if (await cdpUp()) return;
     await new Promise((r) => setTimeout(r, 500));
@@ -71,11 +76,32 @@ async function launchChrome(): Promise<void> {
   throw new Error(`Chrome started but CDP port ${CDP_PORT} never came up.`);
 }
 
+async function connectFlowBrowser(): Promise<Browser> {
+  if (!(await cdpUp())) await launchChrome();
+  try {
+    return await chromium.connectOverCDP(CDP_URL);
+  } catch (error) {
+    // macOS can keep the dedicated Chrome process running after its last window closes.
+    if (!(error instanceof Error) || !error.message.includes("Browser context management is not supported")) throw error;
+    openFlowWindow();
+    for (let attempt = 0; attempt < 20; attempt++) {
+      const targets = await fetch(`${CDP_URL}/json/list`, { signal: AbortSignal.timeout(1500) })
+        .then((response) => response.json())
+        .catch(() => []);
+      if (Array.isArray(targets) && targets.some((target) => target.type === "page")) {
+        return chromium.connectOverCDP(CDP_URL);
+      }
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+    throw error;
+  }
+}
+
+let connecting: Promise<Browser> | undefined;
 export async function getBrowser(): Promise<Browser> {
   if (browser?.isConnected()) return browser;
-  if (!(await cdpUp())) await launchChrome();
-  browser = await chromium.connectOverCDP(CDP_URL);
-  return browser;
+  connecting ??= connectFlowBrowser().then((connected) => (browser = connected)).finally(() => { connecting = undefined; });
+  return connecting;
 }
 
 export async function getFlowPage(): Promise<Page> {
