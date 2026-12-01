@@ -1044,8 +1044,16 @@ async function openFilms(target) {
 }
 $("#pickList").addEventListener("click", (e) => { const b = e.target.closest("button[data-audio]"); if (!b || !pickTarget) return; setSlot(pickTarget.kind, pickTarget.i, { path: b.dataset.audio, name: b.dataset.name }); picker.close(); });
 $("#pickList").addEventListener("click", (e) => { const b = e.target.closest("button[data-film]"); if (!b) return; if (filmFor === "captions") { picker.close(); return void setCapVideo({ path: b.dataset.film, name: b.dataset.name }); } (S.cut.clips ??= []).push({ path: b.dataset.film, name: b.dataset.name }); save(); renderClips(); picker.close(); });
-$("#c_vol").oninput = (e) => ($("#c_volOut").textContent = e.target.value + "%");
-$("#c_clipvol").oninput = (e) => ($("#c_clipVolOut").textContent = e.target.value + "%");
+$("#c_vol").oninput = (e) => {
+  $("#c_volOut").textContent = e.target.value + "%";
+  S.cut.musicVolume = +e.target.value;
+  save();
+};
+$("#c_clipvol").oninput = (e) => {
+  $("#c_clipVolOut").textContent = e.target.value + "%";
+  S.cut.clipVolume = +e.target.value;
+  save();
+};
 document.addEventListener("click", (e) => {
   const m = e.target.closest("[data-mix]"); if (!m) return;
   const mix = m.dataset.mix;
@@ -1054,6 +1062,9 @@ document.addEventListener("click", (e) => {
   else if (mix === "music") $("#c_vol").value = 75;
   $("#c_volOut").textContent = $("#c_vol").value + "%";
   $("#c_clipVolOut").textContent = $("#c_clipvol").value + "%";
+  S.cut.musicVolume = +$("#c_vol").value;
+  S.cut.clipVolume = +$("#c_clipvol").value;
+  save();
   toast(`Audio-Mix gesetzt: ${m.textContent.trim()}`);
 });
 
@@ -1073,6 +1084,9 @@ $("#aiAutoMix").onclick = () => {
   }
   $("#c_volOut").textContent = $("#c_vol").value + "%";
   $("#c_clipVolOut").textContent = $("#c_clipvol").value + "%";
+  S.cut.musicVolume = +$("#c_vol").value;
+  S.cut.clipVolume = +$("#c_clipvol").value;
+  save();
 };
 
 $("#aiPolishAll").onclick = () => {
@@ -1855,6 +1869,14 @@ function renderAll() {
   if (mus) mus.outerHTML = slotHtml("music", 0, S.cut.music, "Music track");
   if (vo) vo.outerHTML = slotHtml("voiceover", 0, S.cut.voiceover, "Narration");
   $("#c_hold").checked = S.cut.hold;
+  if (S.cut.musicVolume != null) {
+    $("#c_vol").value = S.cut.musicVolume;
+    $("#c_volOut").textContent = S.cut.musicVolume + "%";
+  }
+  if (S.cut.clipVolume != null) {
+    $("#c_clipvol").value = S.cut.clipVolume;
+    $("#c_clipVolOut").textContent = S.cut.clipVolume + "%";
+  }
   renderClips(); renderCaptions();
   estimate(); save();
 }
