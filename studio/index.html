@@ -454,6 +454,25 @@ audio{width:100%;margin-top:8px;filter:invert(1) hue-rotate(180deg)}
           <div class="rowbtns"><button class="btn" id="c_go">Für DaVinci Resolve rendern</button></div>
           <div id="c_out" style="margin-top:16px"></div>
         </div>
+        <div class="card" style="margin-top:14px">
+          <h3 style="margin:0 0 6px;font-size:15px">9:16 Reels / Shorts Export <small>0 € · lokal</small></h3>
+          <p class="empty" style="margin:0 0 10px">Wandelt einen fertigen 16:9-Film lokal per FFmpeg in 1080×1920 um — ohne Flow-Credits.</p>
+          <div class="rowbtns" style="margin-bottom:8px">
+            <button type="button" class="btn small ghost" id="v9_pick">Film wählen</button>
+            <span id="v9_label" class="empty" style="align-self:center">Noch kein Film gewählt (oder erst oben rendern).</span>
+          </div>
+          <label class="f">Ausschnitt-Modus</label>
+          <select id="v9_mode">
+            <option value="blurred">Blurred-Fill (volles 16:9-Bild + unscharfer Hintergrund)</option>
+            <option value="follow">Subject-Follow (folgt automatisch Bewegung &amp; Motiv)</option>
+            <option value="centre">Center-Crop (mittiger 9:16-Ausschnitt)</option>
+          </select>
+          <div class="rowbtns" style="margin-top:10px">
+            <button type="button" class="btn small ghost" id="v9_preview">9:16 Vorschau</button>
+            <button type="button" class="btn small" id="v9_go">Als 9:16 exportieren (0 Credits)</button>
+          </div>
+          <div id="v9_out" style="margin-top:12px"></div>
+        </div>
         <div class="rowbtns" style="margin-top:14px"><button type="button" class="btn ghost" onclick="showTab('captions')">Weiter zu Untertitel →</button></div>
       </section>
 
@@ -1043,7 +1062,7 @@ async function openFilms(target) {
   } catch (err) { $("#pickList").innerHTML = `<p class="empty" style="color:var(--bad)">${esc(err.message)}</p>`; }
 }
 $("#pickList").addEventListener("click", (e) => { const b = e.target.closest("button[data-audio]"); if (!b || !pickTarget) return; setSlot(pickTarget.kind, pickTarget.i, { path: b.dataset.audio, name: b.dataset.name }); picker.close(); });
-$("#pickList").addEventListener("click", (e) => { const b = e.target.closest("button[data-film]"); if (!b) return; if (filmFor === "captions") { picker.close(); return void setCapVideo({ path: b.dataset.film, name: b.dataset.name }); } (S.cut.clips ??= []).push({ path: b.dataset.film, name: b.dataset.name }); save(); renderClips(); picker.close(); });
+$("#pickList").addEventListener("click", (e) => { const b = e.target.closest("button[data-film]"); if (!b) return; if (filmFor === "captions") { picker.close(); return void setCapVideo({ path: b.dataset.film, name: b.dataset.name }); } if (filmFor === "vertical") { picker.close(); return void setVerticalVideo({ path: b.dataset.film, name: b.dataset.name }); } (S.cut.clips ??= []).push({ path: b.dataset.film, name: b.dataset.name }); save(); renderClips(); picker.close(); });
 $("#c_vol").oninput = (e) => {
   $("#c_volOut").textContent = e.target.value + "%";
   S.cut.musicVolume = +e.target.value;
@@ -1291,7 +1310,7 @@ $("#aiToggleDetails").addEventListener("click", () => {
   }
 });
 
-function planStoryboard() {
+async function planStoryboard() {
   const rawInput = $("#wizTopic").value.trim();
   if (!rawInput) return toast("Bitte beschreibe zuerst dein Video oder deine Idee.", true);
 
@@ -1336,7 +1355,28 @@ function planStoryboard() {
   S.shots.aspect = aspect;
   S.frames.aspect = aspect;
 
-  const plan = generateStory(rawInput, aspect, length, chosenVoice);
+  const btn = $("#wizAutopilotAll");
+  const prevBtnText = btn.textContent;
+  let plan = null;
+  let usedOllama = "";
+  if (LIVE) {
+    btn.disabled = true;
+    btn.textContent = "Regie-KI (Ollama) plant…";
+    try {
+      const draft = await api("director_draft", { topic: rawInput, aspect, length, voice: chosenVoice });
+      if (draft?.source === "ollama" && Array.isArray(draft.shots) && draft.shots.length) {
+        plan = { shots: draft.shots, voiceover: draft.voiceover || "" };
+        usedOllama = draft.model || "Ollama";
+      }
+    } catch {
+      // Fallback auf lokale Vorlage.
+    } finally {
+      btn.disabled = false;
+      btn.textContent = prevBtnText;
+    }
+  }
+  if (!plan) plan = generateStory(rawInput, aspect, length, chosenVoice);
+
   S.shots.scenes = plan.shots.map((prompt, index) => ({ ...blank(), prompt, chain: index > 0 }));
   for (const id of ["f_project", "s_project", "n_project", "c_project", "e_project", "l_project"]) $("#" + id).value = projName;
   S.narrate.text = plan.voiceover;
@@ -1344,7 +1384,7 @@ function planStoryboard() {
   save();
   renderAll();
   showTab("shots");
-  toast(`${plan.shots.length} Szenen geplant. Prüfe die Vorschau und starte dann die Generierung.`);
+  toast(usedOllama ? `${usedOllama} hat ${plan.shots.length} Szenen geplant.` : `${plan.shots.length} Szenen geplant (Vorlage). Prüfe die Vorschau und starte dann die Generierung.`);
   if (LIVE) loadGallery(projName);
   $("#storyboardStrip").scrollIntoView({ block: "center", behavior: "smooth" });
 }
@@ -1431,11 +1471,43 @@ $("#c_go").onclick = async () => {
   try {
     const out = await api("assemble", { project: $("#c_project").value.trim() || "MyFilm", clips: S.cut.clips?.length ? S.cut.clips.map((c) => c.path) : undefined, music: S.cut.music?.path, voiceover: S.cut.voiceover?.path, human_voice_confirmed: S.cut.voiceover?.humanConfirmed, music_volume: +$("#c_vol").value / 100, clip_volume: clipVolume, clip_audio_confirmed: clipVolume > 0, hold_last_frame: $("#c_hold").checked, output_name: "resolve-master", resolve_export: true });
     $("#c_out").innerHTML = `<video controls playsinline src="${media(out.output)}&t=${Date.now()}" style="width:100%;border-radius:12px;background:#000"></video>
-      <p class="empty" style="margin-top:8px">${out.clips.length} clip(s) · ${out.duration.toFixed(1)}s${out.held_last_frame ? ` · last frame held ${out.held_last_frame}s for the narration` : ""}<br>${esc(out.output)}</p>
-      <div class="rowbtns"><button type="button" class="btn small" data-capthis="${esc(out.output)}">Untertitel erstellen</button><a class="btn small ghost" download href="${media(out.output)}">MP4 für Resolve speichern</a></div><p class="empty">Finalen Mix in Fairlight messen. Ziel: −14 LUFS.</p>`;
+      <p class="empty" style="margin-top:8px">${out.clips.length} clip(s) · ${out.duration.toFixed(1)}s${out.held_last_frame ? ` · last frame held ${out.held_last_frame}s for the narration` : ""}<br>${esc(out.output)}${out.fcpxml ? `<br>Timeline: ${esc(out.fcpxml)}` : ""}</p>
+      <div class="rowbtns"><button type="button" class="btn small" data-capthis="${esc(out.output)}">Untertitel erstellen</button><a class="btn small ghost" download href="${media(out.output)}">MP4 für Resolve speichern</a></div><p class="empty">Finalen Mix in Fairlight messen. Ziel: −14 LUFS.${out.fcpxml ? " FCPXML in DaVinci Resolve über File → Import → Timeline laden." : ""}</p>`;
+    setVerticalVideo({ path: out.output, name: "resolve-master.mp4" });
     loadGallery();
   } catch (err) { $("#c_out").innerHTML = `<p class="empty" style="color:var(--bad)">${esc(err.message)}</p>`; toast(err.message, true); }
   b.disabled = false; b.textContent = "Für DaVinci Resolve rendern";
+};
+
+let v9Video = null;
+function setVerticalVideo(v) {
+  v9Video = v;
+  $("#v9_label").textContent = v ? v.name : "Noch kein Film gewählt.";
+}
+async function runVerticalPreview() {
+  if (!guard() || !v9Video) return toast("Bitte zuerst einen Film wählen oder rendern.", true);
+  $("#v9_out").innerHTML = `<p class="empty">Erzeuge 9:16-Vorschau…</p>`;
+  try {
+    const p = await api("reformat_preview", { video: v9Video.path, mode: $("#v9_mode").value });
+    $("#v9_out").innerHTML = `<img src="${p.dataUrl}" alt="9:16 Vorschau" style="width:180px;aspect-ratio:9/16;border-radius:10px;border:1px solid var(--line);display:block">`;
+  } catch (err) {
+    $("#v9_out").innerHTML = `<p class="empty" style="color:var(--bad)">${esc(err.message)}</p>`;
+  }
+}
+$("#v9_pick").onclick = () => openFilms("vertical");
+$("#v9_preview").onclick = runVerticalPreview;
+$("#v9_mode").onchange = () => { if (v9Video && LIVE) runVerticalPreview(); };
+$("#v9_go").onclick = async () => {
+  if (!guard() || !v9Video) return toast("Bitte zuerst einen Film wählen oder rendern.", true);
+  const b = $("#v9_go"); b.disabled = true; b.textContent = "Exportiere 9:16…";
+  try {
+    const out = await api("reformat_vertical", { video: v9Video.path, mode: $("#v9_mode").value, project: $("#c_project").value.trim() || undefined });
+    $("#v9_out").innerHTML = `<video controls playsinline src="${media(out.path)}&t=${Date.now()}" style="width:220px;aspect-ratio:9/16;border-radius:12px;background:#000"></video>
+      <p class="empty" style="margin-top:8px">${out.width}×${out.height} (${esc(out.mode)})<br>${esc(out.path)}</p>
+      <div class="rowbtns"><button type="button" class="btn small" data-capthis="${esc(out.path)}">Untertitel erstellen</button><a class="btn small ghost" download href="${media(out.path)}">9:16 MP4 speichern</a></div>`;
+    loadGallery();
+  } catch (err) { $("#v9_out").innerHTML = `<p class="empty" style="color:var(--bad)">${esc(err.message)}</p>`; toast(err.message, true); }
+  b.disabled = false; b.textContent = "Als 9:16 exportieren (0 Credits)";
 };
 
 /* ---------- captions ---------- */

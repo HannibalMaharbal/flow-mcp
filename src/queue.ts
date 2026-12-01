@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 
 export type JobStatus = "queued" | "running" | "done" | "failed" | "cancelled";
 
@@ -69,7 +69,51 @@ export class JobQueue {
   private lastFinished = 0;
   pausedReason: string | null = null;
 
-  constructor(private runner: JobRunner, private automationResults?: string) {}
+  constructor(private runner: JobRunner, private automationResults?: string, private stateFile?: string) {
+    if (this.stateFile) this.loadState();
+  }
+
+  enablePersistence(stateFile: string): void {
+    this.stateFile = stateFile;
+    this.loadState();
+  }
+
+  private loadState(): void {
+    if (!this.stateFile || !existsSync(this.stateFile)) return;
+    try {
+      const saved = JSON.parse(readFileSync(this.stateFile, "utf8")) as unknown;
+      if (!Array.isArray(saved)) return;
+      let dirty = false;
+      for (const item of saved) {
+        if (!item || typeof item !== "object" || typeof (item as Job).id !== "string" || typeof (item as Job).status !== "string") continue;
+        const job = item as Job;
+        if (job.params?.expected_flow_project) continue;
+        if (job.status === "running" || job.status === "queued") {
+          job.status = job.status === "running" ? "failed" : "cancelled";
+          job.error = job.error ?? "Studio restarted before job finished; check Flow Assets before retrying.";
+          job.finishedAt = job.finishedAt ?? new Date().toISOString();
+          dirty = true;
+        }
+        this.jobs.set(job.id, job);
+      }
+      if (dirty) this.saveState();
+    } catch {
+      // Corrupt state file is ignored so startup never blocks.
+    }
+  }
+
+  private saveState(): void {
+    if (!this.stateFile) return;
+    try {
+      mkdirSync(dirname(this.stateFile), { recursive: true, mode: 0o700 });
+      const recent = [...this.jobs.values()].filter((j) => !j.params?.expected_flow_project).slice(-100);
+      const temporary = `${this.stateFile}.${randomUUID()}.pending`;
+      writeFileSync(temporary, JSON.stringify(recent), { flag: "wx", mode: 0o600 });
+      renameSync(temporary, this.stateFile);
+    } catch {
+      // Non-fatal: in-memory queue continues working.
+    }
+  }
 
   add(params: SceneParams): Job {
     const id = randomUUID();
@@ -82,6 +126,7 @@ export class JobQueue {
       createdAt: new Date().toISOString(),
     };
     this.jobs.set(job.id, job);
+    this.saveState();
     void this.work();
     return job;
   }
@@ -129,6 +174,7 @@ export class JobQueue {
       job.error = undefined;
       job.finishedAt = undefined;
       job.recovery_persisted = undefined;
+      this.saveState();
       void this.work();
     }
     return job;
@@ -140,6 +186,7 @@ export class JobQueue {
       job.status = "cancelled";
       job.finishedAt = new Date().toISOString();
       this.saveAutomationResult(job);
+      this.saveState();
     }
     return job;
   }
@@ -163,6 +210,7 @@ export class JobQueue {
         if (job.status !== "queued") continue;
         job.status = "running";
         job.attempts++;
+        this.saveState();
         try {
           job.files = await this.runner(job);
           job.status = "done";
@@ -176,6 +224,7 @@ export class JobQueue {
         }
         job.finishedAt = new Date().toISOString();
         this.saveAutomationResult(job);
+        this.saveState();
         this.lastFinished = Date.now();
       }
     } finally {

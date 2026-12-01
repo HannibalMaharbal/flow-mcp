@@ -9,6 +9,7 @@ import { PORT, startServer } from "./server.js";
 
 const local = new LocalCore();
 const role = await startServer(local);
+if (role === "owner") local.enableQueuePersistence();
 const core: Core = role === "client" ? new RemoteCore() : local;
 const studio = role === "none" ? undefined : `http://127.0.0.1:${PORT}`;
 
@@ -317,6 +318,18 @@ server.registerTool(
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   },
   (args) => reply(patient("flow_captions", core.captions(args))),
+);
+
+server.registerTool(
+  "flow_reformat_vertical",
+  {
+    title: "Convert a wide video to 9:16 vertical",
+    description:
+      "Convert a 16:9 (or wide) MP4 into a 1080x1920 9:16 vertical video for Reels, Shorts and TikTok locally via ffmpeg (0 credits). Supports 'blurred' (full wide frame centered over a blurred background), 'centre' (center-cropped 9:16 fill), and 'follow' (smoothly tracks subject motion and detail).",
+    inputSchema: shapes.reformat_vertical,
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  },
+  (args) => reply(patient("flow_reformat_vertical", core.reformat_vertical(args))),
 );
 
 await server.connect(new StdioServerTransport());

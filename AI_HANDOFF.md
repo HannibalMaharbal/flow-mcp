@@ -100,3 +100,11 @@ Fairlight-Referenz für Aufnahme, Mischung und Pegelabsenkung: https://www.black
 - **Tests:** Node 22, `npx --no-install tsc --noEmit`, `npm run build`, `node --experimental-test-module-mocks --test tests/*.test.mjs`. Offline-Prüfung mit einem neuen Node-Prozess und ein Integrationstest mit simuliertem Flow-Treiber.
 - **Grenzen:** Der Crash mitten in einer externen Einreichung bleibt ein ungeklärter Lauf und erfordert Abgleich mit Flow. Ein Live-Lauf kann Credits kosten und braucht eine Freigabe. Der bestehende attestierte Git-Index bleibt für das vorherige Review erhalten.
 - **Nachtrag 30.11.2026 15:30:** Root-Nachweise, die weiter oben genannt sind, gelten nach den Korrekturen an `src/core.ts`, `src/queue.ts` und den Tests nicht mehr; der aktuelle Reviewstand steht in FLOW-MCP-REVIEWSTAND-20261130 im zentralen Handoff.
+
+## AGY-FLOW-REFORMAT-VERTICAL-20261201 — 9:16 Studio-UI + Subject-Follow, Lokale Regie-KI (Ollama), Persistente Queue & DaVinci FCPXML
+- **Datum/Zeit:** 2026-12-01 16:28 CET
+- **Schreibender Agent:** Antigravity
+- **Freigabestufe:** 1
+- **Unabhängiger Reviewer:** Codex 1 (2 Runden `CHANGES`, alle 6 Befunde aus Runde 2 behoben; `npm test` 40/40 grün)
+- **Review-Urteil:** Hannibal APPROVED (Freigabe 2026-12-01, nach 2 Codex-1-Runden)
+- **Repo:** `~/Hannibal/02_AI/_Werkzeuge/Open-Source/flow-mcp`

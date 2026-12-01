@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 
 import { FFMPEG_HINT } from "./platform.js";
@@ -14,9 +15,11 @@ export interface AssembleOptions {
   dir: string;
   clips?: string[];
   music?: string;
+  music_source?: string;
   music_volume: number;
   clip_volume?: number;
   voiceover?: string;
+  voiceover_source?: string;
   output_name: string;
   hold_last_frame?: boolean;
   resolve_export?: boolean;
@@ -140,7 +143,7 @@ export async function voiceTrack(lines: VoiceLine[], out: string): Promise<{ fil
 }
 
 // Joins the scene clips into one film, keeping their own sound and laying music / voiceover on top.
-export async function assemble(o: AssembleOptions): Promise<{ output: string; clips: string[]; duration: number; held_last_frame: number }> {
+export async function assemble(o: AssembleOptions): Promise<{ output: string; fcpxml?: string; clips: string[]; duration: number; held_last_frame: number }> {
   // Clips can now come from anywhere, so the project folder the film is saved into may not exist yet.
   if (o.clips?.length) mkdirSync(o.dir, { recursive: true });
   const out = join(o.dir, o.output_name.replace(/[^\w.-]+/g, "_").replace(/(\.mp4)?$/, ".mp4"));
@@ -207,5 +210,112 @@ export async function assemble(o: AssembleOptions): Promise<{ output: string; cl
     const e = err as NodeJS.ErrnoException & { stderr?: string };
     throw new Error(e.code === "ENOENT" ? `ffmpeg is not installed (${FFMPEG_HINT}).` : `ffmpeg failed: ${(e.stderr ?? String(e)).slice(-600)}`);
   }
-  return { output, clips, duration: infos.reduce((sum, i) => sum + i.duration, 0) + hold, held_last_frame: Number(hold.toFixed(2)) };
+  const totalDuration = infos.reduce((sum, i) => sum + i.duration, 0) + hold;
+  let fcpxml: string | undefined;
+  if (o.resolve_export) {
+    const xmlContent = buildResolveFcpxml({
+      name: o.output_name,
+      width,
+      height,
+      clips: clips.map((path, i) => ({ path, duration: infos[i].duration, hasAudio: clipVolume > 0 && infos[i].hasAudio })),
+      holdDuration: hold,
+      music: o.music_source ?? o.music,
+      voiceover: o.voiceover_source ?? o.voiceover,
+      totalDuration,
+    });
+    const base = output.replace(/\.mp4$/i, "");
+    for (let n = 1; ; n++) {
+      const candidate = n === 1 ? `${base}.fcpxml` : `${base}-${n}.fcpxml`;
+      try {
+        writeFileSync(candidate, xmlContent, { flag: "wx" });
+        fcpxml = candidate;
+        break;
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
+      }
+    }
+  }
+  return { output, fcpxml, clips, duration: totalDuration, held_last_frame: Number(hold.toFixed(2)) };
+}
+
+const xmlEsc = (s: string) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+export function buildResolveFcpxml(opts: {
+  name: string;
+  width: number;
+  height: number;
+  clips: { path: string; duration: number; hasAudio: boolean }[];
+  holdDuration?: number;
+  music?: string;
+  voiceover?: string;
+  totalDuration: number;
+}): string {
+  const resources: string[] = [
+    `    <format id="r1" name="FFVideoFormat${opts.height}p24" frameDuration="1/24s" width="${opts.width}" height="${opts.height}"/>`,
+  ];
+  const spine: string[] = [];
+  let offsetFrames = 0;
+
+  opts.clips.forEach((c, i) => {
+    const id = `r${i + 2}`;
+    const clipFrames = Math.max(1, Math.round(c.duration * 24));
+    const dur = `${clipFrames}/24s`;
+    const offset = `${offsetFrames}/24s`;
+    resources.push(
+      `    <asset id="${id}" name="${xmlEsc(basename(c.path))}" start="0/24s" duration="${dur}" hasVideo="1" format="r1"${c.hasAudio ? ' hasAudio="1" audioSources="1" audioChannels="2" audioRate="48000"' : ""}>\n      <media-rep kind="original-media" src="${xmlEsc(pathToFileURL(c.path).href)}"/>\n    </asset>`,
+    );
+    spine.push(
+      `            <asset-clip ref="${id}" offset="${offset}" name="${xmlEsc(basename(c.path))}" start="0/24s" duration="${dur}" format="r1"/>`,
+    );
+    offsetFrames += clipFrames;
+  });
+
+  const holdFrames = Math.round((opts.holdDuration ?? 0) * 24);
+  if (holdFrames > 0) {
+    spine.push(`            <gap name="Freeze Hold" offset="${offsetFrames}/24s" start="0/24s" duration="${holdFrames}/24s"/>`);
+    offsetFrames += holdFrames;
+  }
+
+  let nextId = opts.clips.length + 2;
+  const totalFrames = Math.max(offsetFrames, Math.max(1, Math.round(opts.totalDuration * 24)));
+  const totalDur = `${totalFrames}/24s`;
+  const lanes: string[] = [];
+  if (opts.music) {
+    const id = `r${nextId++}`;
+    resources.push(
+      `    <asset id="${id}" name="${xmlEsc(basename(opts.music))}" start="0/24s" duration="${totalDur}" hasAudio="1" audioSources="1" audioChannels="2" audioRate="48000">\n      <media-rep kind="original-media" src="${xmlEsc(pathToFileURL(opts.music).href)}"/>\n    </asset>`,
+    );
+    lanes.push(`            <asset-clip ref="${id}" lane="-1" offset="0/24s" name="${xmlEsc(basename(opts.music))}" start="0/24s" duration="${totalDur}" audioRole="music"/>`);
+  }
+  if (opts.voiceover) {
+    const id = `r${nextId++}`;
+    resources.push(
+      `    <asset id="${id}" name="${xmlEsc(basename(opts.voiceover))}" start="0/24s" duration="${totalDur}" hasAudio="1" audioSources="1" audioChannels="2" audioRate="48000">\n      <media-rep kind="original-media" src="${xmlEsc(pathToFileURL(opts.voiceover).href)}"/>\n    </asset>`,
+    );
+    lanes.push(`            <asset-clip ref="${id}" lane="1" offset="0/24s" name="${xmlEsc(basename(opts.voiceover))}" start="0/24s" duration="${totalDur}" audioRole="dialogue"/>`);
+  }
+  if (lanes.length && spine.length) {
+    spine[0] = spine[0].replace("/>", `>\n${lanes.join("\n")}\n            </asset-clip>`);
+  }
+
+  return [
+    `<?xml version="1.0" encoding="UTF-8"?>`,
+    `<!DOCTYPE fcpxml>`,
+    `<fcpxml version="1.9">`,
+    `  <resources>`,
+    ...resources,
+    `  </resources>`,
+    `  <library>`,
+    `    <event name="${xmlEsc(opts.name)}">`,
+    `      <project name="${xmlEsc(opts.name)}">`,
+    `        <sequence format="r1" duration="${totalDur}" tcStart="0/24s" tcFormat="NDF" audioLayout="stereo" audioRate="48k">`,
+    `          <spine>`,
+    ...spine,
+    `          </spine>`,
+    `        </sequence>`,
+    `      </project>`,
+    `    </event>`,
+    `  </library>`,
+    `</fcpxml>`,
+  ].join("\n");
 }

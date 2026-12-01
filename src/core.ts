@@ -8,6 +8,8 @@ import { GEMINI_VOICES, geminiKey, saveGeminiKey, speakWithGemini } from "./gemi
 import { extractLastFrame } from "./chain.js";
 import { HOME_DIR } from "./chrome.js";
 import { burnCaptions, captionedName, captionSetup, previewCaptions, transcribe } from "./captions.js";
+import { draftDirectorStoryboard } from "./director.js";
+import { reformatPreview, reformatVertical } from "./reformat.js";
 import { characterLook, createCharacter, downloadAsset, trashAsset, editCharacter, getFlowState, listAssets, listCharacters, rememberCharacter, runAgentBatch, runContinue, runEdit, runGeneration } from "./flow.js";
 import { JobQueue, type Job } from "./queue.js";
 import { BIN, COMPUTER, IS_MAC, IS_WIN, moveToBin } from "./platform.js";
@@ -338,6 +340,24 @@ export const shapes = {
     project: z.string().optional().describe("Films folder to save into. Default: the video's own folder when it is already in the films folder, otherwise 'Captions'."),
   },
   caption_setup: {},
+  reformat_vertical: {
+    video: z.string().min(1).describe("Absolute path to a 16:9 (or wide) video file to convert to 9:16."),
+    mode: z.enum(["blurred", "centre", "follow"]).default("blurred").describe("blurred: full wide frame centered over blurred fill. centre: center-cropped 9:16 fill. follow: smoothly tracks subject motion/detail."),
+    project: z.string().optional().describe("Films folder to save into. Default: the video's own folder when it is already in the films folder, otherwise 'Vertical'."),
+    output_name: z.string().optional().describe("Output filename stem (without .mp4). Default: <input_stem>-9x16."),
+  },
+  reformat_preview: {
+    video: z.string().min(1).describe("Absolute path to a wide video file to preview in 9:16."),
+    mode: z.enum(["blurred", "centre", "follow"]).default("blurred"),
+    at_seconds: z.number().min(0).optional(),
+  },
+  director_draft: {
+    topic: z.string().min(1).describe("Video topic or idea for the local Ollama director."),
+    aspect: z.string().optional(),
+    length: z.string().optional(),
+    voice: z.string().optional(),
+    model: z.string().optional(),
+  },
   agent: {
     project: z.string().min(1).describe("Folder name for the downloaded images."),
     scenes: z.array(z.string().min(1)).min(1).max(50).describe("One image description per scene, in order."),
@@ -491,6 +511,9 @@ export interface Core {
   caption_preview(a: Args<"caption_preview">): Promise<unknown>;
   captions(a: Args<"captions">): Promise<unknown>;
   caption_setup(): Promise<unknown>;
+  reformat_vertical(a: Args<"reformat_vertical">): Promise<unknown>;
+  reformat_preview(a: Args<"reformat_preview">): Promise<unknown>;
+  director_draft(a: Args<"director_draft">): Promise<unknown>;
 }
 
 // Flow's own voices: still offered when giving a character a voice, but narration no longer goes through Flow.
@@ -534,6 +557,10 @@ export class LocalCore implements Core {
     if (job.params.expected_flow_project) return runAutomationGeneration(job);
     return runGeneration(job);
   }, join(HOME_DIR, "automation-results"));
+
+  enableQueuePersistence() {
+    this.queue.enablePersistence(join(HOME_DIR, "queue-state.json"));
+  }
 
   async status({ detailed }: Args<"status">) {
     const flow = await getFlowState(detailed && !this.queue.busy);
@@ -718,16 +745,25 @@ export class LocalCore implements Core {
         staged.push(copy);
         return copy;
       } : undefined;
+      const origMusic = rest.music;
+      const origVoiceover = rest.voiceover;
       rest.music = await validateNarrationSources(recordings, human_voice_confirmed, rest.music, gemini_voice_confirmed, automation, stage);
       const dir = projectDir(project);
       const outputDirectory = () => automation ? automationOutput(dir) : dir;
       if (!voice_lines?.length) {
-        return await assemble({ dir: outputDirectory(), ...rest, clip_volume, voiceover: recordings.length ? staged[0] : undefined });
+        return await assemble({
+          dir: outputDirectory(),
+          ...rest,
+          clip_volume,
+          music_source: origMusic,
+          voiceover: recordings.length ? staged[0] : undefined,
+          voiceover_source: recordings.length ? origVoiceover : undefined,
+        });
       }
       const lines = voice_lines.map((line, index) => ({ ...line, file: staged[index]! }));
       mkdirSync(outputDirectory(), { recursive: true });
       const track = await voiceTrack(lines, join(outputDirectory(), `${rest.output_name.replace(/[^\w.-]+/g, "_")}-voice.wav`));
-      const film = await assemble({ dir: outputDirectory(), ...rest, clip_volume, voiceover: track.file });
+      const film = await assemble({ dir: outputDirectory(), ...rest, clip_volume, music_source: origMusic, voiceover: track.file, voiceover_source: track.file });
       return { ...film, voice: track };
     } finally {
       if (staging) rmSync(staging, { recursive: true, force: true });
@@ -761,6 +797,25 @@ export class LocalCore implements Core {
 
   async caption_setup() {
     return captionSetup();
+  }
+
+  async reformat_vertical({ project, output_name, ...a }: Args<"reformat_vertical">) {
+    const rel = relative(OUTPUT_ROOT, dirname(a.video));
+    const inFilms = rel !== "" && !rel.startsWith("..") && !isAbsolute(rel);
+    const dir = project ? projectDir(project) : inFilms ? dirname(a.video) : projectDir("Vertical");
+    mkdirSync(dir, { recursive: true });
+    const autoName = !output_name?.trim();
+    const rawStem = output_name?.trim() || `${basename(a.video, extname(a.video))}-9x16`;
+    const safeStem = rawStem.replace(/\.mp4$/i, "").replace(/[^\w.-]+/g, "_");
+    return reformatVertical({ ...a, output: join(dir, `${safeStem}.mp4`), auto_increment: autoName });
+  }
+
+  async reformat_preview(a: Args<"reformat_preview">) {
+    return reformatPreview(a);
+  }
+
+  async director_draft(a: Args<"director_draft">) {
+    return draftDirectorStoryboard(a);
   }
 
   // Everything already downloaded, newest project first, so the panel can show past work after a restart.
