@@ -133,6 +133,32 @@ test("an image with a pinned project can start with a zero-credit quote", async 
   assert.deepEqual(calls, { quote: 1, start: 1 });
 });
 
+for (const requireType of [undefined, "1"]) {
+  test(`flow_generate scene type with FLOW_REQUIRE_TYPE=${requireType ?? "unset"}`, async () => {
+    const key = "FLOW_REQUIRE_TYPE";
+    const original = process.env[key];
+    if (requireType === undefined) delete process.env[key];
+    else process.env[key] = requireType;
+    try {
+      const { shapes } = await import(`../dist/core.js?require-type=${requireType}`);
+      const schema = z.object(shapes.generate);
+      const parse = (...scenes) => schema.parse({ project, scenes });
+      const scene = { prompt: "Test scene", variants: 1, max_credits: 0 };
+      const image = { ...scene, type: "image" };
+      const video = { ...scene, type: "video", max_credits: 10 };
+      assert.deepEqual(parse(image, video).scenes.map(({ type }) => type), ["image", "video"]);
+      if (requireType === "1") {
+        assert.throws(() => parse(image, scene), /type is required: image or video/);
+      } else {
+        assert.equal(parse(scene).scenes[0].type, "video");
+      }
+    } finally {
+      if (original === undefined) delete process.env[key];
+      else process.env[key] = original;
+    }
+  });
+}
+
 for (const defaultCredits of [undefined, "0"]) {
   test(`flow_generate uses max_credits default ${defaultCredits ?? "25"} and honors explicit caps`, async () => {
     const key = "FLOW_MAX_CREDITS_DEFAULT";

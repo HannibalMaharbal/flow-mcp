@@ -206,9 +206,10 @@ if (configuredMaxCredits !== undefined && (!/^\d+$/.test(configuredMaxCredits) |
   throw new Error("FLOW_MAX_CREDITS_DEFAULT must be a non-negative safe integer.");
 }
 
+const sceneType = z.enum(["video", "image"], { error: "type is required: image or video" });
 const sceneSchema = z.object({
   prompt: z.string().min(1).describe("Full English prompt for one clip: action, shot and camera move, location, style, light, sound."),
-  type: z.enum(["video", "image"]).default("video"),
+  type: process.env.FLOW_REQUIRE_TYPE === "1" ? sceneType : z.enum(["video", "image"]).default("video"),
   model: z
     .string()
     .optional()

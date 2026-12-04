@@ -135,3 +135,12 @@ Fairlight-Referenz für Aufnahme, Mischung und Pegelabsenkung: https://www.black
 - **Dateien:** `src/core.ts`, `tests/flow-credit-gate.test.mjs`, `dist/`, `~/.config/opencode/opencode.json`, Backup unter `~/.config/opencode/backups/`, `AI_HANDOFF.md`.
 - **Verifikation:** `npx --no-install tsc --noEmit`, `npm run build`, `npm test` (50/50), `python3 -m json.tool ~/.config/opencode/opencode.json` und `git diff --check` jeweils Exit 0. Mock mit 10-Credit-Angebot und Default 0 erreicht den Generierungsstart nicht. Ungültige Env-Werte brechen beim Laden ab. Aktivierung beim nächsten Start des Flow-MCP.
 - **Review-Urteil:** Hannibal APPROVED (Claude-Review 2026-12-04, npm test 50/50; vorher: PENDING. Claude Code meldet fehlende Anmeldung (Exit 1).)
+
+## FLOW-BILD-TYPE-20261204
+- **Datum/Zeit:** 2026-12-04 23:59 CET
+- **Schreibender Agent:** codex1 · Freigabestufe 1
+- **Ursache:** `~/.flow-mcp/queue-state.json` belegt für Job `6b8ab1c3` den verarbeiteten Typ `video`, das Limit 0 und ein abgewiesenes Angebot über 10 Credits. In OpenCode-Logs, Sitzungsdatenbank und Flow-Automation-Ergebnissen war der ursprüngliche Tool-Aufruf nicht auffindbar. Ein fehlender Typ mit anschließendem Video-Default ist die plausibelste Erklärung.
+- **Dateien:** `src/core.ts`, `tests/flow-credit-gate.test.mjs`, `dist/`, `~/.config/opencode/opencode.json`, Backup `~/.config/opencode/backups/opencode.json.BILD-TYPE-20261204.bak`, `AI_HANDOFF.md`.
+- **Verifikation:** `npx --no-install tsc --noEmit`, `npm run build`, `npm test` (52/52), `python3 -m json.tool ~/.config/opencode/opencode.json` und `git diff --check` jeweils Exit 0. Der Schema-Test prüft Pflichtfeld und unveränderten Default. Nur Mocks, 0 Credits.
+- **Nächster Schritt:** Unabhängiger Review durch Claude Code. OpenCode lädt die Änderung beim nächsten regulären Start seiner Flow-MCP-Instanz.
+- **Review-Urteil:** Hannibal APPROVED (Claude-Review 2026-12-04, npm test 52/52; vorher: PENDING)
