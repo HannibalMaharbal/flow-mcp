@@ -1,19 +1,40 @@
 // Run after building with: node --experimental-test-module-mocks --test
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
+import { z } from "zod";
 
 let page;
 mock.module("../dist/chrome.js", {
   namedExports: {
+    FLOW_URL: "https://flow.google.com/",
     HOME_DIR: "/unused",
+    chromeExecutable: () => assert.fail("Unexpected Chrome launch"),
     getFlowPage: async () => page,
     inEnglish: (url) => url,
   },
 });
 
-const { runGeneration } = await import("../dist/flow.js");
+const { downloadAsset, listAssets, runGeneration } = await import("../dist/flow.js");
 const project = "12345678-1234-1234-1234-123456789abc";
 const submitted = new Error("Mock reached Start generation");
+
+test("media operations reject a redirect to another project before accessing the grid", async () => {
+  const home = "https://flow.google.com/";
+  const other = home + "project/1152013d-21d8-4277-b54a-ca9973b089b6";
+  let url;
+  page = {
+    url: () => url,
+    goto: async (target) => {
+      assert.equal(target, home + "project/" + project);
+      url = other;
+    },
+    evaluate: async () => assert.fail("Unexpected grid access"),
+  };
+  url = home;
+  await assert.rejects(listAssets(project), /does not match flow_project_id/);
+  url = home;
+  await assert.rejects(downloadAsset("Clip", "/unused/clip-01", "original", project), /does not match flow_project_id/);
+});
 
 function setup(params = {}, { quote, missingRadio } = {}) {
   const calls = { quote: 0, start: 0 };
@@ -111,3 +132,31 @@ test("an image with a pinned project can start with a zero-credit quote", async 
   assert.equal(job.credits, 0);
   assert.deepEqual(calls, { quote: 1, start: 1 });
 });
+
+for (const defaultCredits of [undefined, "0"]) {
+  test(`flow_generate uses max_credits default ${defaultCredits ?? "25"} and honors explicit caps`, async () => {
+    const key = "FLOW_MAX_CREDITS_DEFAULT";
+    const original = process.env[key];
+    if (defaultCredits === undefined) delete process.env[key];
+    else process.env[key] = defaultCredits;
+    try {
+      const { shapes } = await import(`../dist/core.js?credit-default=${defaultCredits}`);
+      const schema = z.object(shapes.generate);
+      const parseScene = (scene) => schema.parse({ project, scenes: [scene] }).scenes[0];
+      const scene = parseScene({ prompt: "Test scene" });
+      assert.equal(scene.max_credits, defaultCredits === undefined ? 25 : 0);
+      for (const max_credits of [0, 10]) {
+        assert.equal(parseScene({ prompt: "Test scene", max_credits }).max_credits, max_credits);
+      }
+      if (defaultCredits === "0") {
+        assert.equal(scene.type, "video");
+        const { job, calls } = setup(scene, { quote: "10 credits" });
+        await assert.rejects(runGeneration(job), /above max_credits=0.*Nothing was generated/);
+        assert.deepEqual(calls, { quote: 1, start: 0 });
+      }
+    } finally {
+      if (original === undefined) delete process.env[key];
+      else process.env[key] = original;
+    }
+  });
+}

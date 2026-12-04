@@ -2,7 +2,7 @@ import { closeSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, openSync, 
 import { homedir, tmpdir } from "node:os";
 import { basename, extname, join } from "node:path";
 import type { Locator, Page } from "playwright-core";
-import { HOME_DIR, getFlowPage, inEnglish } from "./chrome.js";
+import { FLOW_URL, HOME_DIR, getFlowPage, inEnglish } from "./chrome.js";
 import type { Job } from "./queue.js";
 import { extractZip } from "./platform.js";
 
@@ -22,17 +22,21 @@ const FAILURE_TEXT = /failed|couldn.t|unable/i;
 
 const pause = (page: Page, ms: number) => page.waitForTimeout(ms);
 
-// `detailed` opens the account panel to read the balance, so it must not run while a generation is driving the page.
-export async function getFlowState(detailed = false): Promise<FlowState> {
-  const page = await getFlowPage();
-  const url = page.url();
+function flowStateAt(url: string): FlowState {
   // Signed-out visitors are bounced to the marketing page or Google's sign-in.
   const signedIn = !/\/about|accounts\.google\.com/.test(url);
   const inProject = /\/project\//.test(url);
   const state: FlowState = { url, signedIn, inProject };
   if (!signedIn) state.hint = "Not signed in. Run `npm run login` and sign in to Google in the Flow Chrome window.";
   else if (!inProject) state.hint = "Signed in, but no project is open. Open or create a project in the Flow Chrome window.";
-  else if (detailed) {
+  return state;
+}
+
+// `detailed` opens the account panel to read the balance, so it must not run while a generation is driving the page.
+export async function getFlowState(detailed = false): Promise<FlowState> {
+  const page = await getFlowPage();
+  const state = flowStateAt(page.url());
+  if (state.signedIn && state.inProject && detailed) {
     state.plan = await page.getByRole("button", { name: "Account details" }).innerText().then((t) => t.trim().split("\n")[0], () => undefined);
     state.credits_remaining = await readCredits(page).catch(() => undefined);
     state.composer = await settingsTrigger(page).innerText().then((t) => t.replace(/\s+/g, " ").trim(), () => undefined);
@@ -679,11 +683,12 @@ async function renameTile(page: Page, tile: Locator, title: string): Promise<boo
   }
 }
 
-async function downloadTile(page: Page, target: Locator | TileResolver, targetStem: string, quality: DownloadQuality): Promise<string[]> {
+async function downloadTile(page: Page, target: Locator | TileResolver, targetStem: string, quality: DownloadQuality, projectId?: string): Promise<string[]> {
   await useOwnDownloadDir(page);
   const resolve: TileResolver = typeof target === "function" ? target : async () => target;
   let lastError: unknown;
   for (let attempt = 0; attempt < 3; attempt++) {
+    verifyMediaProject(page, projectId);
     try {
       const tile = await resolve();
       const before = downloadsNow();
@@ -700,12 +705,14 @@ async function downloadTile(page: Page, target: Locator | TileResolver, targetSt
         const items = await page.locator('[role="menuitem"]').evaluateAll((ms) => ms.map((m) => (m.textContent ?? "").replace(/\s+/g, " ").trim()));
         throw new Error(items.length ? `Flow's tile menu has no Download item. It offered: ${items.join(" | ")}` : "Flow's tile menu did not open.");
       }
+      verifyMediaProject(page, projectId);
       await download.click({ timeout: 10_000 });
       // Size submenu: "720p Original size" / "1K Original size", or the best upscale the plan allows.
       const original = page.getByRole("menuitem", { name: /original/i }).first();
       if (await original.waitFor({ state: "visible", timeout: 3000 }).then(() => true, () => false)) {
         const upscaled = page.locator('[role="menuitem"]:not([aria-disabled="true"]):not([disabled])').filter({ hasText: /upscaled/i }).first();
         const wanted = quality === "upscaled" && (await upscaled.isVisible().catch(() => false)) ? upscaled : original;
+        verifyMediaProject(page, projectId);
         await wanted.click();
       }
       // Upscales are rendered on demand, so they can take minutes to appear.
@@ -722,6 +729,7 @@ async function downloadTile(page: Page, target: Locator | TileResolver, targetSt
       await scrollToTop(page);
       return saved;
     } catch (err) {
+      verifyMediaProject(page, projectId);
       lastError = err;
       await page.keyboard.press("Escape").catch(() => {});
       await pause(page, 2000);
@@ -790,14 +798,17 @@ async function showAllMedia(page: Page, thorough = false): Promise<void> {
   await clearBackdrops(page);
 }
 
-async function ensureProjectGrid(page: Page): Promise<void> {
+async function ensureProjectGrid(page: Page, projectId?: string): Promise<void> {
   await dismissOverlays(page);
+  verifyMediaProject(page, projectId);
   const root = page.url().match(/^https:\/\/[^/]+\/project\/[0-9a-f-]{36}/)?.[0];
   // Compared by path: an address ending in ?hl=en is already the grid.
   if (root && new URL(page.url()).pathname !== new URL(root).pathname) {
     await page.goto(inEnglish(root), { waitUntil: "domcontentloaded" });
+    verifyMediaProject(page, projectId);
     await pause(page, 2500);
   }
+  verifyMediaProject(page, projectId);
   await showAllMedia(page, true);
   await pause(page, 800);
   await scrollToTop(page);
@@ -906,13 +917,14 @@ export interface FlowAsset {
 
 // Walks the virtualised grid from the top and collects every tile it passes. Recycled tiles sometimes have no
 // media id yet, so entries are keyed by title and the id is filled in from whichever pass saw it.
-async function scanGrid(page: Page, stopAt?: (assets: FlowAsset[]) => boolean): Promise<FlowAsset[]> {
+async function scanGrid(page: Page, stopAt?: (assets: FlowAsset[]) => boolean, projectId?: string): Promise<FlowAsset[]> {
   await dismissOverlays(page);
   await showAllMedia(page);
   await pause(page, 600);
   await scrollToTop(page);
   const seen = new Map<string, FlowAsset>();
   for (let step = 0; step < 200; step++) {
+    verifyMediaProject(page, projectId);
     const batch = await page.evaluate(
       (js) =>
         [...document.querySelectorAll("flow-grid-tile-container")].map((t) => ({
@@ -924,6 +936,7 @@ async function scanGrid(page: Page, stopAt?: (assets: FlowAsset[]) => boolean): 
         })),
       TILE_ID_JS,
     );
+    verifyMediaProject(page, projectId);
     for (const a of batch) {
       if (!a.name) continue;
       const known = seen.get(a.name);
@@ -1063,29 +1076,80 @@ export async function editCharacter(name: string, change?: string, job?: Job): P
   return { name, portrait, note };
 }
 
-export async function listAssets(): Promise<FlowAsset[]> {
-  const state = await getFlowState();
-  if (!state.signedIn || !state.inProject) throw new Error(state.hint);
+function isMediaProject(page: Page, projectId: string): boolean {
+  const url = new URL(page.url());
+  return url.origin === new URL(FLOW_URL).origin &&
+    url.pathname.match(/^\/project\/([^/]+)/)?.[1]?.toLowerCase() === projectId.toLowerCase();
+}
+
+function verifyMediaProject(page: Page, projectId?: string): void {
+  if (projectId === undefined) return;
+  if (!flowStateAt(page.url()).signedIn) {
+    throw new Error("Flow ist nicht angemeldet (Hannibal muss sich anmelden)");
+  }
+  if (!isMediaProject(page, projectId)) {
+    throw new Error(`The open Flow project does not match flow_project_id "${projectId}". Check the project and your Flow access.`);
+  }
+}
+
+async function mediaProjectPage(projectId?: string): Promise<Page> {
+  if (projectId === undefined) {
+    const state = await getFlowState();
+    if (!state.signedIn || !state.inProject) throw new Error(state.hint);
+    const page = await getFlowPage();
+    await ensureProjectGrid(page);
+    return page;
+  }
+
   const page = await getFlowPage();
+  const state = flowStateAt(page.url());
+  if (!state.signedIn) throw new Error("Flow ist nicht angemeldet (Hannibal muss sich anmelden)");
+  if (new URL(state.url).origin !== new URL(FLOW_URL).origin) {
+    throw new Error("Open flow.google.com in the Flow Chrome window and sign in to Google before selecting a Flow project.");
+  }
+  if (!isMediaProject(page, projectId)) {
+    const url = new URL(`/project/${encodeURIComponent(projectId.toLowerCase())}`, FLOW_URL);
+    await page.goto(inEnglish(url.href), { waitUntil: "domcontentloaded" });
+  }
+  verifyMediaProject(page, projectId);
+  await ensureProjectGrid(page, projectId);
+  verifyMediaProject(page, projectId);
+  return page;
+}
+
+export async function listAssets(projectId?: string): Promise<FlowAsset[]> {
   // From a scene, clip or character view the grid is not on screen, and the scan found nothing at all (2026-10-12:
   // a scene open in Flow listed as "no scenes"). Go back to the project's All media first.
-  await ensureProjectGrid(page);
-  const assets = await scanGrid(page);
+  const page = await mediaProjectPage(projectId);
+  const assets = await scanGrid(page, undefined, projectId);
   await scrollToTop(page);
+  verifyMediaProject(page, projectId);
   return assets;
 }
 
-// Downloads media that already exists in the project, matched by (the start of) its title.
-export async function downloadAsset(name: string, targetStem: string, quality: DownloadQuality): Promise<string[]> {
-  const state = await getFlowState();
-  if (!state.signedIn || !state.inProject) throw new Error(state.hint);
-  const page = await getFlowPage();
-  await ensureProjectGrid(page);
-  const matches = (a: FlowAsset) => a.name.toLowerCase().startsWith(name.toLowerCase());
-  const found = (await scanGrid(page, (assets) => assets.some(matches))).find(matches);
-  if (!found) throw new Error(`No asset whose title starts with "${name}". Use flow_assets to list titles.`);
-  if (found.kind === "scene") return downloadScene(page, found, targetStem);
-  return downloadTile(page, tileOf(page, found), targetStem, quality);
+// Downloads media by exact title or an unambiguous title prefix.
+export async function downloadAsset(name: string, targetStem: string, quality: DownloadQuality, projectId?: string): Promise<string[]> {
+  const page = await mediaProjectPage(projectId);
+  const query = name.toLowerCase();
+  const exact = (a: FlowAsset) => a.name.toLowerCase() === query;
+  const assets = await scanGrid(page, (seen) => seen.some(exact), projectId);
+  verifyMediaProject(page, projectId);
+  let found = assets.find(exact);
+  if (!found) {
+    const prefixes = assets.filter((a) => a.name.toLowerCase().startsWith(query));
+    if (!prefixes.length) throw new Error(`No asset whose title starts with "${name}". Use flow_assets to list titles.`);
+    if (prefixes.length > 1) {
+      throw new Error(`Titel "${name}" ist mehrdeutig: ${prefixes.map((a) => a.name).join(", ")}`);
+    }
+    found = prefixes[0];
+    // The full scan may have scrolled the unique match out of the virtual grid.
+    const title = found.name;
+    await scanGrid(page, (seen) => seen.some((a) => a.name === title), projectId);
+  }
+  if (found.kind === "scene") return downloadScene(page, found, targetStem, projectId);
+  const tile = tileOf(page, found);
+  verifyMediaProject(page, projectId);
+  return downloadTile(page, tile, targetStem, quality, projectId);
 }
 
 // Moves one item in the open project to Flow's Trash. Flow keeps it there with Restore and Delete permanently, so this
@@ -1149,16 +1213,19 @@ export async function trashAsset(name: string): Promise<{ trashed: string }> {
 // ONE stitched file from inside the scene view: open the scene, press "Download scene", and Flow shows "Exporting your
 // scene..." before the file arrives (a 29 s scene took a few seconds). The user showed this route; verified 2026-10-01.
 // Nothing may be pressed while it exports - an Escape here cancelled an earlier attempt.
-async function downloadScene(page: Page, scene: FlowAsset, targetStem: string): Promise<string[]> {
+async function downloadScene(page: Page, scene: FlowAsset, targetStem: string, projectId?: string): Promise<string[]> {
   await useOwnDownloadDir(page);
   const tile = tileOf(page, scene);
   await hoverTile(page, tile);
   const box = await tile.boundingBox();
+  verifyMediaProject(page, projectId);
   if (box) await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
   else await tile.click();
   await page.waitForURL(/\/scene\//, { timeout: 30_000 });
+  verifyMediaProject(page, projectId);
   await pause(page, 3000);
   const before = downloadsNow();
+  verifyMediaProject(page, projectId);
   await page.getByRole("button", { name: "Download scene", exact: true }).click();
   const file = await waitForDownloadedFile(page, before, 600_000);
   const target = `${targetStem}${extensionOf(file)}`;

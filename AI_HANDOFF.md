@@ -108,3 +108,30 @@ Fairlight-Referenz für Aufnahme, Mischung und Pegelabsenkung: https://www.black
 - **Unabhängiger Reviewer:** Codex 1 (2 Runden `CHANGES`, alle 6 Befunde aus Runde 2 behoben; `npm test` 40/40 grün)
 - **Review-Urteil:** Hannibal APPROVED (Freigabe 2026-12-01, nach 2 Codex-1-Runden)
 - **Repo:** `~/Hannibal/02_AI/_Werkzeuge/Open-Source/flow-mcp`
+
+## FLOW-DOWNLOAD-PROJEKTID-20261204
+- **Datum/Zeit:** 2026-12-04 CET
+
+- **Auftrag:** Stufe 1, Codex 1. `flow_assets` und `flow_download` unterstützen optional `flow_project_id` als UUID.
+- **Stand:** Der Treiber prüft die Flow-Sitzung, öffnet das Zielprojekt bei Bedarf und bricht bei abweichender Projekt-ID ab. MCP und HTTP verwenden die gemeinsamen Zod-Shapes. Keine Generierung, 0 Credits.
+- **Dateien:** `src/core.ts`, `src/flow.ts`, `tests/flow-credit-gate.test.mjs`, `tests/flow-download-project.test.mjs`, `AI_HANDOFF.md`. `dist/` lokal neu gebaut.
+- **Prüfung:** `npx tsc --noEmit`, `npm run build`, `npm test` (43 bestanden) und `git diff --check` jeweils Exit 0. Projektumleitung mit Mock geprüft.
+- **Nächster Schritt:** Unabhängiger Batch-Review. Live-Download aus einem echten Flow-Projekt steht aus.
+
+- **Auftrag:** FLOW-DOWNLOAD-PROJEKTID-FIX2, Stufe 1, Codex 1.
+- **Stand:** Login-Weiterleitungen melden „Flow ist nicht angemeldet (Hannibal muss sich anmelden)“. Projekt-ID wird nach Navigation und vor Download erneut geprüft. 0 Credits.
+- **Dateien:** `src/flow.ts`, `tests/flow-download-project.test.mjs`, `AI_HANDOFF.md`.
+- **Prüfung:** `npx tsc --noEmit` Exit 0, `npm test` Exit 0 (45/45), `npm run build` Exit 0.
+- **Nächster Schritt:** Unabhängiger Batch-Review. Login-Weiterleitungen und Projektwechsel wurden per Mock geprüft.
+
+- **FLOW-DOWNLOAD-EXAKT (Stufe 1, Codex 1):** Exakter Titel hat Vorrang. Mehrdeutige Präfixe melden die passenden Titel. Bei eindeutigem Präfix wird die Kachel im virtuellen Raster erneut aufgesucht.
+- **Dateien und Prüfung:** `src/flow.ts`, `tests/flow-download-project.test.mjs`, `AI_HANDOFF.md`. `npx tsc --noEmit`, `npm test` (48/48) und `npm run build` Exit 0.
+- **Nächster Schritt:** Unabhängiger Batch-Review. Titelauswahl mit gemocktem Raster geprüft. 0 Credits, kein Commit.
+- **Review-Urteil:** Hannibal APPROVED (Sammelfreigabe 2026-12-04, Claude-Review, npm test 50/50)
+
+## FLOW-KOSTENSCHUTZ-20261204
+- **Datum/Zeit:** 2026-12-04 23:48 CET
+- **Schreibender Agent:** codex1 · Freigabestufe 1
+- **Dateien:** `src/core.ts`, `tests/flow-credit-gate.test.mjs`, `dist/`, `~/.config/opencode/opencode.json`, Backup unter `~/.config/opencode/backups/`, `AI_HANDOFF.md`.
+- **Verifikation:** `npx --no-install tsc --noEmit`, `npm run build`, `npm test` (50/50), `python3 -m json.tool ~/.config/opencode/opencode.json` und `git diff --check` jeweils Exit 0. Mock mit 10-Credit-Angebot und Default 0 erreicht den Generierungsstart nicht. Ungültige Env-Werte brechen beim Laden ab. Aktivierung beim nächsten Start des Flow-MCP.
+- **Review-Urteil:** Hannibal APPROVED (Claude-Review 2026-12-04, npm test 50/50; vorher: PENDING. Claude Code meldet fehlende Anmeldung (Exit 1).)

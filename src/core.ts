@@ -200,6 +200,12 @@ async function runAutomationGeneration(job: Job): Promise<string[]> {
   }
 }
 
+const configuredMaxCredits = process.env.FLOW_MAX_CREDITS_DEFAULT;
+const defaultMaxCredits = configuredMaxCredits === undefined ? 25 : Number(configuredMaxCredits);
+if (configuredMaxCredits !== undefined && (!/^\d+$/.test(configuredMaxCredits) || !Number.isSafeInteger(defaultMaxCredits))) {
+  throw new Error("FLOW_MAX_CREDITS_DEFAULT must be a non-negative safe integer.");
+}
+
 const sceneSchema = z.object({
   prompt: z.string().min(1).describe("Full English prompt for one clip: action, shot and camera move, location, style, light, sound."),
   type: z.enum(["video", "image"]).default("video"),
@@ -210,7 +216,7 @@ const sceneSchema = z.object({
   aspect_ratio: z.enum(["16:9", "9:16", "1:1", "4:3", "3:4"]).optional().describe("Video supports 16:9 and 9:16 only."),
   duration: z.union([z.literal(4), z.literal(6), z.literal(8), z.literal(10)]).optional().describe("Video length in seconds. Omni models only; Veo 3.1 clips are fixed at 8s."),
   resolution: z.enum(["360p", "720p"]).optional().describe("Video resolution. Omni models only."),
-  max_credits: z.number().int().min(0).default(25).describe("Safety cap: the scene is skipped (nothing spent) if Flow quotes more credits than this."),
+  max_credits: z.number().int().min(0).default(defaultMaxCredits).describe("Safety cap: the scene is skipped (nothing spent) if Flow quotes more credits than this."),
   variants: z.number().int().min(1).max(4).optional().describe("Outputs per prompt (each one spends credits). Default 1."),
   first_frame: z.string().optional().describe("First frame: absolute image path, or 'asset:<title>' for an image already in the Flow project."),
   last_frame: z.string().optional().describe("Last frame: absolute image path, or 'asset:<title>'."),
@@ -293,9 +299,13 @@ export const shapes = {
   },
   cancel: { job_id: z.string() },
   retry: { job_ids: z.array(z.string()).optional().describe("Jobs to re-queue. Default: every failed job.") },
-  assets: { kind: z.enum(["image", "video", "scene"]).optional() },
+  assets: {
+    kind: z.enum(["image", "video", "scene"]).optional(),
+    flow_project_id: z.string().uuid().optional().describe("Open and verify this Flow project UUID before listing media."),
+  },
   download: {
     project: z.string().min(1).describe("Local folder name under the output root."),
+    flow_project_id: z.string().uuid().optional().describe("Open and verify this Flow project UUID before downloading media."),
     assets: z.array(z.string().min(1)).min(1).max(30).describe("Titles (or title prefixes) from flow_assets, in the order they should be numbered."),
     quality: z.enum(["original", "upscaled"]).default("original"),
   },
@@ -706,12 +716,12 @@ export class LocalCore implements Core {
     return { jobs: jobs.map(jobView) };
   }
 
-  async assets({ kind }: Args<"assets">) {
+  async assets({ kind, flow_project_id }: Args<"assets">) {
     if (this.queue.busy) throw new Error(BUSY);
-    return (await listAssets()).filter((a) => !kind || a.kind === kind).map(({ name, kind }) => ({ name, kind }));
+    return (await listAssets(flow_project_id)).filter((a) => !kind || a.kind === kind).map(({ name, kind }) => ({ name, kind }));
   }
 
-  async download({ project, assets, quality }: Args<"download">) {
+  async download({ project, flow_project_id, assets, quality }: Args<"download">) {
     if (this.queue.busy) throw new Error(BUSY);
     const dir = projectDir(project);
     mkdirSync(dir, { recursive: true });
@@ -721,7 +731,7 @@ export class LocalCore implements Core {
     let next = Math.max(0, ...readdirSync(dir).map((f) => Number(f.match(/^clip-(\d+)/)?.[1] ?? 0))) + 1;
     for (const name of assets) {
       try {
-        files.push(...(await downloadAsset(name, join(dir, `clip-${String(next++).padStart(2, "0")}`), quality)));
+        files.push(...(await downloadAsset(name, join(dir, `clip-${String(next++).padStart(2, "0")}`), quality, flow_project_id)));
       } catch (err) {
         throw new Error(`${err instanceof Error ? err.message : err} (downloaded so far: ${files.length})`);
       }
