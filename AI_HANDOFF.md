@@ -144,3 +144,12 @@ Fairlight-Referenz für Aufnahme, Mischung und Pegelabsenkung: https://www.black
 - **Verifikation:** `npx --no-install tsc --noEmit`, `npm run build`, `npm test` (52/52), `python3 -m json.tool ~/.config/opencode/opencode.json` und `git diff --check` jeweils Exit 0. Der Schema-Test prüft Pflichtfeld und unveränderten Default. Nur Mocks, 0 Credits.
 - **Nächster Schritt:** Unabhängiger Review durch Claude Code. OpenCode lädt die Änderung beim nächsten regulären Start seiner Flow-MCP-Instanz.
 - **Review-Urteil:** Hannibal APPROVED (Claude-Review 2026-12-04, npm test 52/52; vorher: PENDING)
+
+## FLOW-BILD-FORMAT-20261205
+- **Datum/Zeit:** 2026-12-05 00:08 CET
+- **Schreibender Agent:** codex1 · Freigabestufe 1
+- **Ursache:** Probelauf 5 scheiterte mit `aspect_ratio: "16:9"`. Probelauf 6 ohne `aspect_ratio` lieferte `scene-05.jpeg` (1376 × 768, 0 Credits).
+- **Dateien:** `~/.config/opencode/opencode.json`, Backup `~/.config/opencode/backups/opencode.json.BILD-FORMAT-20261205.bak`, `AI_HANDOFF.md`.
+- **Verifikation:** `python3 -m json.tool ~/.config/opencode/opencode.json` und Skriptprüfung der drei Zielfelder jeweils Exit 0. Das Skript bestätigt Bild-Defaults, Videoformate, wörtliche Fehlermeldung und Verbot geänderter Wiederholungen. Alle übrigen JSON-Felder entsprechen dem Backup.
+- **Nächster Schritt:** Unabhängiger Review durch Claude Code oder Hannibal.
+- **Review-Urteil:** Hannibal APPROVED (Claude-Review 2026-12-05; vorher: PENDING)
