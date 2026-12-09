@@ -44,6 +44,29 @@ export async function getFlowState(detailed = false): Promise<FlowState> {
   return state;
 }
 
+// Opens a fresh project from Flow's project grid ("+ New project"), so agents need no manual click. Never creates a
+// second project: with one already open it just reports it. Costs no credits and bypasses no sign-in.
+export async function openNewProject(): Promise<FlowState> {
+  const page = await getFlowPage();
+  const before = flowStateAt(page.url());
+  if (!before.signedIn) throw new Error(before.hint);
+  if (before.inProject) return before;
+  const here = new URL(page.url());
+  if (here.origin !== "https://flow.google.com" || here.pathname !== "/") {
+    await page.goto(inEnglish(FLOW_URL), { waitUntil: "domcontentloaded" });
+  }
+  const button = page.getByRole("button", { name: /new project/i }).first();
+  await button.waitFor({ state: "visible", timeout: 20_000 }).catch(() => {
+    throw new Error("Flow's \"+ New project\" button did not appear on the project grid. Nothing was created.");
+  });
+  await button.click({ timeout: 8000 });
+  await page.waitForURL(/\/project\//, { timeout: 30_000 }).catch(() => {
+    throw new Error("Flow did not open a new project after the click. Check the Flow Chrome window.");
+  });
+  await pause(page, 2500);
+  return flowStateAt(page.url());
+}
+
 // Menus close on Escape; the account panel does not and needs its own close button.
 async function dismissOverlays(page: Page): Promise<void> {
   await leaveSideMenu(page);
@@ -816,8 +839,9 @@ async function ensureProjectGrid(page: Page, projectId?: string): Promise<void> 
 
 // Drives one generation in the Flow tab and returns the downloaded file paths.
 export async function runGeneration(job: Job): Promise<string[]> {
-  const state = await getFlowState();
+  let state = await getFlowState();
   const s = job.params;
+  if (state.signedIn && !state.inProject && !s.expected_flow_project) state = await openNewProject();
   if (!state.signedIn || (!state.inProject && !s.expected_flow_project)) throw new Error(state.hint);
   const page = await getFlowPage();
   if (s.expected_flow_project) {

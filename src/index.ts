@@ -239,6 +239,18 @@ server.registerTool(
 );
 
 server.registerTool(
+  "flow_new_project",
+  {
+    title: "Open a new Flow project",
+    description:
+      "Click \"+ New project\" on Flow's project grid and open the fresh project, for when flow_status shows signed in but no project open (inProject false). Does nothing when a project is already open. Costs no credits. flow_generate does this itself when no project is open.",
+    inputSchema: shapes.new_project,
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+  },
+  () => reply(patient("flow_new_project", core.new_project())),
+);
+
+server.registerTool(
   "flow_characters",
   {
     title: "List characters",

@@ -10,7 +10,7 @@ import { HOME_DIR } from "./chrome.js";
 import { burnCaptions, captionedName, captionSetup, previewCaptions, transcribe } from "./captions.js";
 import { draftDirectorStoryboard } from "./director.js";
 import { reformatPreview, reformatVertical } from "./reformat.js";
-import { characterLook, createCharacter, downloadAsset, trashAsset, editCharacter, getFlowState, listAssets, listCharacters, rememberCharacter, runAgentBatch, runContinue, runEdit, runGeneration } from "./flow.js";
+import { characterLook, createCharacter, openNewProject, downloadAsset, trashAsset, editCharacter, getFlowState, listAssets, listCharacters, rememberCharacter, runAgentBatch, runContinue, runEdit, runGeneration } from "./flow.js";
 import { JobQueue, type Job } from "./queue.js";
 import { BIN, COMPUTER, IS_MAC, IS_WIN, moveToBin } from "./platform.js";
 import { TECHNIQUES, techniqueById } from "./techniques.js";
@@ -437,6 +437,7 @@ export const shapes = {
   set_key: { key: z.string().min(1).max(200) },
   discard: { path: z.string().min(1).describe("A saved film, still, narration or whole project folder inside the films folder, to move to this computer's bin (Mac Trash, Windows Recycle Bin).") },
   outputs: {},
+  new_project: {},
   characters: {},
   character_edit: {
     name: z.string().min(1).describe("Character to change, as listed by flow_characters."),
@@ -509,6 +510,7 @@ export interface Core {
   voices(): Promise<unknown>;
   narrate(a: Args<"narrate">): Promise<unknown>;
   character(a: Args<"character">): Promise<unknown>;
+  new_project(): Promise<unknown>;
   characters(): Promise<unknown>;
   character_edit(a: Args<"character_edit">): Promise<unknown>;
   edit(a: Args<"edit">): Promise<unknown>;
@@ -953,6 +955,11 @@ export class LocalCore implements Core {
     if (look) rememberCharacter(name, look);
     else if (change) rememberCharacter(name, `${characterLook(name) ?? ""} Changed since, and this wins over anything above: ${change.replace(/[.\s]+$/, "")}`.trim());
     return { ...out, use_as: `asset:${name}` };
+  }
+
+  async new_project() {
+    if (this.queue.busy) throw new Error("A generation is running in the Flow tab; try again when it has finished.");
+    return openNewProject();
   }
 
   async characters() {
